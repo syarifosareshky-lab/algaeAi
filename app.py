@@ -12,11 +12,7 @@ from google.oauth2.service_account import Credentials
 from PIL import Image, UnidentifiedImageError
 
 from model_logic import (
-    train_and_predict_next_od,
-    estimate_harvest_time,
-    recommend_kno3,
-    recommend_pineapple,
-    recommend_co2,
+    run_advanced_ai_pipeline,
     classify_culture_health
 )
 
@@ -142,20 +138,58 @@ def safe_parse_float(value):
         return None
 
 
-def get_previous_od_from_history(historical_data, current_avg_od):
+def get_previous_od_and_elapsed_days(historical_data, current_avg_od, current_day):
+    """
+    Retrieve previous AvgOD and days elapsed since that measurement in the active container.
+    """
     if not historical_data or len(historical_data) <= 1:
-        return current_avg_od
+        return current_avg_od, 1.0
 
     headers = historical_data[0]
     avg_od_idx = headers.index("AvgOD") if "AvgOD" in headers else 13
+    day_idx = headers.index("Day") if "Day" in headers else 3
 
     for row in reversed(historical_data[1:]):
         if len(row) > avg_od_idx:
             last_avg_od = safe_parse_float(row[avg_od_idx])
             if last_avg_od is not None:
-                return round(last_avg_od, 4)
+                last_day = safe_parse_float(row[day_idx]) if len(row) > day_idx else None
+                elapsed = max(current_day - last_day, 1.0) if last_day is not None else 1.0
+                return round(last_avg_od, 4), elapsed
 
-    return current_avg_od
+    return current_avg_od, 1.0
+
+
+def get_pooled_historical_data(spreadsheet, active_container, active_history):
+    """
+    Pool historical records across all *_AI worksheets so new reactors
+    immediately benefit from cross-container ML training on Day 1.
+    """
+    pooled = [STANDARD_HEADERS]
+
+    if active_history and len(active_history) > 1:
+        for row in active_history[1:]:
+            padded = list(row) + [""] * max(0, len(STANDARD_HEADERS) - len(row))
+            if not padded[0]:
+                padded[0] = active_container
+            pooled.append(padded[:len(STANDARD_HEADERS)])
+
+    try:
+        for ws in spreadsheet.worksheets():
+            if ws.title == active_container or not ws.title.endswith("_AI"):
+                continue
+            vals = ws.get_all_values()
+            if len(vals) <= 1 or vals[0] != STANDARD_HEADERS:
+                continue
+            for row in vals[1:]:
+                padded = list(row) + [""] * max(0, len(STANDARD_HEADERS) - len(row))
+                if not padded[0]:
+                    padded[0] = ws.title
+                pooled.append(padded[:len(STANDARD_HEADERS)])
+    except Exception:
+        pass
+
+    return pooled
 
 
 def extract_image_features(image_file):
@@ -206,16 +240,6 @@ def extract_image_features(image_file):
         "ImageExcessGreen": round(excess_green, 3),
         "ImageBrownIndex": round(brown_index, 5)
     }
-
-
-def apply_harvest_override(harvest_status, avg_ph, co2_status):
-    if harvest_status == "READY TO HARVEST":
-        return {
-            "kno3_advice": "No KNO3 addition - harvest target reached",
-            "pineapple_advice": "No pineapple addition - harvest target reached",
-            "co2_advice": recommend_co2(avg_ph, co2_status)
-        }
-    return None
 
 
 def get_or_create_metadata_worksheet(spreadsheet):
@@ -492,10 +516,15 @@ def process():
         raw_values = worksheet.get_all_values()
         historical_data = ensure_header_from_values(worksheet, raw_values)
 
-        previous_od = get_previous_od_from_history(historical_data, avg_od)
+        previous_od, elapsed_days = get_previous_od_and_elapsed_days(
+            historical_data, avg_od, day
+        )
 
-        next_od_predicted = train_and_predict_next_od(
-            historical_data=historical_data,
+        pooled_data = get_pooled_historical_data(spreadsheet, container, historical_data)
+
+        ai_result = run_advanced_ai_pipeline(
+            pooled_data=pooled_data,
+            container=container,
             day=day,
             system_type=system_type,
             container_type=container_type,
@@ -506,8 +535,11 @@ def process():
             avg_od=avg_od,
             avg_ph=avg_ph,
             nitrate=nitrate_for_ai,
+            nitrate_status=nitrate_status,
             pineapple_dose=pineapple_dose,
             kno3_dose=kno3_dose,
+            harvest_target_od=harvest_target_od,
+            days_since_last_sample=elapsed_days,
             air_flow_rate=air_flow_rate,
             co2_status=co2_status,
             co2_flow_rate=co2_flow_rate,
@@ -521,38 +553,11 @@ def process():
             image_brown_index=image_features["ImageBrownIndex"]
         )
 
-        harvest_info = estimate_harvest_time(
-            current_od=avg_od,
-            predicted_next_od=next_od_predicted,
-            target_od=harvest_target_od
-        )
-
-        override_advice = apply_harvest_override(
-            harvest_status=harvest_info["harvest_status"],
-            avg_ph=avg_ph,
-            co2_status=co2_status
-        )
-
-        if override_advice:
-            kno3_advice = override_advice["kno3_advice"]
-            pineapple_advice = override_advice["pineapple_advice"]
-            co2_advice = override_advice["co2_advice"]
-        else:
-            if nitrate_status == "Not Measured":
-                kno3_advice = "Nitrate not measured - cannot calculate KNO3 advice"
-                pineapple_advice = "Nitrate not measured - use pH and culture observation before dosing"
-            else:
-                kno3_advice = recommend_kno3(
-                    nitrate=nitrate_for_ai,
-                    volume_l=volume_l
-                )
-                pineapple_advice = recommend_pineapple(
-                    avg_ph=avg_ph,
-                    nitrate=nitrate_for_ai,
-                    volume_l=volume_l,
-                    current_pineapple_dose=pineapple_dose
-                )
-            co2_advice = recommend_co2(avg_ph, co2_status)
+        next_od_predicted = ai_result["next_od_predicted"]
+        harvest_info = ai_result["harvest_info"]
+        kno3_advice = ai_result["kno3_advice"]
+        pineapple_advice = ai_result["pineapple_advice"]
+        co2_advice = ai_result["co2_advice"]
 
         culture_health = classify_culture_health(
             avg_ph=avg_ph,
@@ -635,10 +640,22 @@ def process():
             "kno3_advice": kno3_advice,
             "pineapple_advice": pineapple_advice,
             "co2_advice": co2_advice,
+            "optimal_summary": ai_result["optimal_summary"],
             "culture_health": culture_health,
             "harvest_status": harvest_info["harvest_status"],
             "days_to_harvest": harvest_info["days_to_harvest"],
             "readiness_percent": harvest_info["readiness_percent"],
+            "winning_model": ai_result["winning_model"],
+            "model_rmse": ai_result["model_rmse"],
+            "model_r2": ai_result["model_r2"],
+            "leaderboard": ai_result["leaderboard"],
+            "dcw_g_l": ai_result["dcw_g_l"],
+            "next_dcw_g_l": ai_result["next_dcw_g_l"],
+            "total_biomass_g": ai_result["total_biomass_g"],
+            "dcw_source": ai_result["dcw_source"],
+            "specific_growth_rate": ai_result["specific_growth_rate"],
+            "trajectory": ai_result["trajectory"],
+            "drivers": ai_result["drivers"],
             "image_uploaded": image_features["ImageUploaded"],
             "image_green_index": image_features["ImageGreenIndex"],
             "image_brightness": image_features["ImageBrightness"],
