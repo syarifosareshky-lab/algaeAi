@@ -12,7 +12,9 @@ from google.oauth2.service_account import Credentials
 from PIL import Image, UnidentifiedImageError
 
 from model_logic import (
-    run_advanced_ai_pipeline,
+    STRAIN_PRESETS,
+    get_strain_defaults,
+    run_universal_ai_pipeline,
     classify_culture_health
 )
 
@@ -21,9 +23,19 @@ app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8 MB upload limit
 
 SPREADSHEET_NAME = "Algae_Data_Master"
 METADATA_SHEET_NAME = "Container_Metadata"
-METADATA_HEADERS = ["Container", "CultureStartDate"]
+METADATA_HEADERS = [
+    "Container",
+    "CultureStartDate",
+    "Strain",
+    "OptimalPH_Min",
+    "OptimalPH_Max"
+]
 VALID_CONTAINER_RE = re.compile(r"^[A-Za-z0-9_-]{1,50}$")
 
+# Backward-compatible 50-column schema:
+# Columns 0-45 preserve exact positions of earlier Algae_Data_Master sheets
+# (PineappleDose -> SupplementDose, Pineapple_Advice -> Supplement_Advice).
+# Columns 46-49 append universal multi-strain & modular supplement metadata.
 STANDARD_HEADERS = [
     "Container",
     "Date",
@@ -45,7 +57,7 @@ STANDARD_HEADERS = [
     "AvgPH",
     "Nitrate",
     "NitrateStatus",
-    "PineappleDose",
+    "SupplementDose",
     "KNO3Dose",
     "AirFlowRate_L_min",
     "CO2Status",
@@ -65,12 +77,16 @@ STANDARD_HEADERS = [
     "HarvestStatus",
     "HarvestReadiness(%)",
     "KNO3_Advice",
-    "Pineapple_Advice",
+    "Supplement_Advice",
     "CO2_Advice",
     "CultureHealth",
     "Biomass_g",
     "Harvested",
-    "Notes"
+    "Notes",
+    "Strain",
+    "OptimalPH_Min",
+    "OptimalPH_Max",
+    "SupplementType"
 ]
 
 _cached_client = None
@@ -112,6 +128,7 @@ def validate_container_name(container):
 
 def ensure_header_from_values(worksheet, values):
     if not values:
+        worksheet.resize(rows=1000, cols=len(STANDARD_HEADERS))
         worksheet.append_row(STANDARD_HEADERS)
         return [STANDARD_HEADERS]
 
@@ -120,7 +137,11 @@ def ensure_header_from_values(worksheet, values):
         worksheet.update("A1", [STANDARD_HEADERS])
         values[0] = STANDARD_HEADERS
 
-    return values
+    normalized = [STANDARD_HEADERS]
+    for row in values[1:]:
+        padded = list(row) + [""] * max(0, len(STANDARD_HEADERS) - len(row))
+        normalized.append(padded[:len(STANDARD_HEADERS)])
+    return normalized
 
 
 def optional_float(form_value):
@@ -129,19 +150,36 @@ def optional_float(form_value):
     return float(form_value)
 
 
-def safe_parse_float(value):
+def safe_parse_float(value, default=None):
     try:
-        if value is None or value == "":
-            return None
+        if value is None or str(value).strip() == "":
+            return default
         return float(value)
     except (ValueError, TypeError):
-        return None
+        return default
+
+
+def resolve_strain_and_ph(strain_raw, custom_strain_raw, ph_min_raw, ph_max_raw):
+    strain = (strain_raw or "Desmodesmus maximus").strip()
+    if strain == "Custom Strain":
+        custom_name = (custom_strain_raw or "").strip()
+        strain = custom_name if custom_name else "Custom Strain"
+
+    defaults = get_strain_defaults(strain)
+    ph_min = safe_parse_float(ph_min_raw, defaults["ph_min"])
+    ph_max = safe_parse_float(ph_max_raw, defaults["ph_max"])
+
+    if ph_min is None:
+        ph_min = defaults["ph_min"]
+    if ph_max is None:
+        ph_max = defaults["ph_max"]
+    if ph_max <= ph_min:
+        raise ValueError("Optimal pH Max must be greater than Optimal pH Min.")
+
+    return strain, round(ph_min, 2), round(ph_max, 2)
 
 
 def get_previous_od_and_elapsed_days(historical_data, current_avg_od, current_day):
-    """
-    Retrieve previous AvgOD and days elapsed since that measurement in the active container.
-    """
     if not historical_data or len(historical_data) <= 1:
         return current_avg_od, 1.0
 
@@ -160,32 +198,58 @@ def get_previous_od_and_elapsed_days(historical_data, current_avg_od, current_da
     return current_avg_od, 1.0
 
 
+def normalize_sheet_row_to_standard(headers, row, fallback_container):
+    """
+    Map either legacy 46-column rows (PineappleDose/Pineapple_Advice) or new
+    50-column rows into STANDARD_HEADERS so cross-container pooling works seamlessly.
+    """
+    row_map = {}
+    for idx, col_name in enumerate(headers):
+        val = row[idx] if idx < len(row) else ""
+        if col_name == "PineappleDose":
+            row_map["SupplementDose"] = val
+        elif col_name == "Pineapple_Advice":
+            row_map["Supplement_Advice"] = val
+        else:
+            row_map[col_name] = val
+
+    if not row_map.get("Container"):
+        row_map["Container"] = fallback_container
+
+    if not row_map.get("Strain"):
+        row_map["Strain"] = "Desmodesmus maximus"
+
+    if not row_map.get("SupplementType"):
+        dose_val = safe_parse_float(row_map.get("SupplementDose"), 0.0) or 0.0
+        row_map["SupplementType"] = "Pineapple Waste" if dose_val > 0 else "None"
+
+    return [row_map.get(col, "") for col in STANDARD_HEADERS]
+
+
 def get_pooled_historical_data(spreadsheet, active_container, active_history):
     """
-    Pool historical records across all *_AI worksheets so new reactors
-    immediately benefit from cross-container ML training on Day 1.
+    Pool historical records across all *_AI worksheets so any reactor or strain
+    immediately benefits from cross-container ML training.
     """
     pooled = [STANDARD_HEADERS]
 
     if active_history and len(active_history) > 1:
+        active_headers = active_history[0]
         for row in active_history[1:]:
-            padded = list(row) + [""] * max(0, len(STANDARD_HEADERS) - len(row))
-            if not padded[0]:
-                padded[0] = active_container
-            pooled.append(padded[:len(STANDARD_HEADERS)])
+            pooled.append(normalize_sheet_row_to_standard(active_headers, row, active_container))
 
     try:
         for ws in spreadsheet.worksheets():
             if ws.title == active_container or not ws.title.endswith("_AI"):
                 continue
             vals = ws.get_all_values()
-            if len(vals) <= 1 or vals[0] != STANDARD_HEADERS:
+            if len(vals) <= 1:
+                continue
+            ws_headers = vals[0]
+            if "AvgOD" not in ws_headers or "Day" not in ws_headers:
                 continue
             for row in vals[1:]:
-                padded = list(row) + [""] * max(0, len(STANDARD_HEADERS) - len(row))
-                if not padded[0]:
-                    padded[0] = ws.title
-                pooled.append(padded[:len(STANDARD_HEADERS)])
+                pooled.append(normalize_sheet_row_to_standard(ws_headers, row, ws.title))
     except Exception:
         pass
 
@@ -256,6 +320,7 @@ def get_or_create_metadata_worksheet(spreadsheet):
 
     values = metadata_ws.get_all_values()
     if not values:
+        metadata_ws.resize(rows=1000, cols=len(METADATA_HEADERS))
         metadata_ws.append_row(METADATA_HEADERS)
         values = [METADATA_HEADERS]
     elif values[0] != METADATA_HEADERS:
@@ -266,21 +331,37 @@ def get_or_create_metadata_worksheet(spreadsheet):
     return metadata_ws, values
 
 
-def get_container_start_date(spreadsheet, container):
+def get_container_metadata(spreadsheet, container):
     _, values = get_or_create_metadata_worksheet(spreadsheet)
     for row in values[1:]:
-        if len(row) >= 2 and row[0] == container and row[1]:
-            return row[1]
-    return ""
+        if len(row) >= 1 and row[0] == container:
+            start_date = row[1] if len(row) >= 2 else ""
+            strain = row[2] if len(row) >= 3 and row[2] else "Desmodesmus maximus"
+            defaults = get_strain_defaults(strain)
+            ph_min = safe_parse_float(row[3], defaults["ph_min"]) if len(row) >= 4 else defaults["ph_min"]
+            ph_max = safe_parse_float(row[4], defaults["ph_max"]) if len(row) >= 5 else defaults["ph_max"]
+            return {
+                "culture_start_date": start_date,
+                "strain": strain,
+                "optimal_ph_min": ph_min,
+                "optimal_ph_max": ph_max
+            }
+    return {
+        "culture_start_date": "",
+        "strain": "Desmodesmus maximus",
+        "optimal_ph_min": 8.2,
+        "optimal_ph_max": 9.8
+    }
 
 
-def save_container_start_date(spreadsheet, container, culture_start_date):
+def save_container_metadata(spreadsheet, container, culture_start_date, strain, ph_min, ph_max):
     metadata_ws, values = get_or_create_metadata_worksheet(spreadsheet)
+    row_payload = [container, culture_start_date, strain, ph_min, ph_max]
     for idx, row in enumerate(values[1:], start=2):
         if len(row) >= 1 and row[0] == container:
-            metadata_ws.update(f"B{idx}", [[culture_start_date]])
+            metadata_ws.update(f"A{idx}:E{idx}", [row_payload])
             return
-    metadata_ws.append_row([container, culture_start_date])
+    metadata_ws.append_row(row_payload)
 
 
 def calculate_culture_day(culture_start_date, data_collection_date):
@@ -299,6 +380,16 @@ def file_too_large(_error):
         "status": "error",
         "message": "Uploaded image exceeds the 8 MB size limit."
     }), 413
+
+
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({"status": "ok", "platform": "Smart Culture AI"})
+
+
+@app.route("/strains", methods=["GET"])
+def strains():
+    return jsonify({"status": "success", "presets": STRAIN_PRESETS})
 
 
 @app.route("/")
@@ -341,6 +432,13 @@ def create_container():
 
         datetime.strptime(culture_start_date, "%Y-%m-%d")
 
+        strain, ph_min, ph_max = resolve_strain_and_ph(
+            request.form.get("strain"),
+            request.form.get("custom_strain"),
+            request.form.get("optimal_ph_min"),
+            request.form.get("optimal_ph_max")
+        )
+
         if not container_name.endswith("_AI"):
             container_name = container_name + "_AI"
 
@@ -356,13 +454,16 @@ def create_container():
             )
             worksheet.append_row(STANDARD_HEADERS)
 
-        save_container_start_date(spreadsheet, container_name, culture_start_date)
+        save_container_metadata(spreadsheet, container_name, culture_start_date, strain, ph_min, ph_max)
 
         return jsonify({
             "status": "success",
-            "message": f"{container_name} is ready. Day 1 date saved as {culture_start_date}.",
+            "message": f"{container_name} ({strain}, pH {ph_min}-{ph_max}) is ready. Day 1 saved as {culture_start_date}.",
             "container": container_name,
-            "culture_start_date": culture_start_date
+            "culture_start_date": culture_start_date,
+            "strain": strain,
+            "optimal_ph_min": ph_min,
+            "optimal_ph_max": ph_max
         })
     except Exception as e:
         return jsonify({
@@ -376,13 +477,16 @@ def container_meta(container):
     try:
         validate_container_name(container)
         spreadsheet = get_spreadsheet()
-        culture_start_date = get_container_start_date(spreadsheet, container)
+        meta = get_container_metadata(spreadsheet, container)
 
         return jsonify({
             "status": "success",
             "container": container,
-            "culture_start_date": culture_start_date,
-            "has_culture_start_date": bool(culture_start_date)
+            "culture_start_date": meta["culture_start_date"],
+            "has_culture_start_date": bool(meta["culture_start_date"]),
+            "strain": meta["strain"],
+            "optimal_ph_min": meta["optimal_ph_min"],
+            "optimal_ph_max": meta["optimal_ph_max"]
         })
     except Exception as e:
         return jsonify({
@@ -426,6 +530,13 @@ def process():
 
         datetime.strptime(data_collection_date, "%Y-%m-%d")
 
+        strain, ph_min, ph_max = resolve_strain_and_ph(
+            request.form.get("strain"),
+            request.form.get("custom_strain"),
+            request.form.get("optimal_ph_min"),
+            request.form.get("optimal_ph_max")
+        )
+
         system_type = request.form.get("system_type", "").strip()
         container_type = request.form.get("container_type", "").strip()
 
@@ -445,7 +556,7 @@ def process():
 
             container_type = f"{other_liter}L {other_kind}"
 
-        culture_condition = request.form.get("culture_condition", "").strip()
+        culture_condition = request.form.get("culture_condition", "Autotrophic Standard").strip()
         volume_l = float(request.form.get("volume_l"))
         sampling_volume_l = float(request.form.get("sampling_volume_l", 0))
 
@@ -459,8 +570,19 @@ def process():
             nitrate_for_ai = nitrate
             nitrate_status = "Measured"
 
-        pineapple_dose = float(request.form.get("pineapple_dose", 0))
-        kno3_dose = float(request.form.get("kno3_dose", 0))
+        # Modular Organic / Fruit Supplement (defaults to Autotrophic "None")
+        supplement_type = request.form.get("supplement_type", "None").strip()
+        if supplement_type == "Other":
+            custom_supp = request.form.get("custom_supplement_type", "").strip()
+            supplement_type = custom_supp if custom_supp else "Custom Fruit/Organic"
+
+        if supplement_type.lower() == "none" or supplement_type == "":
+            supplement_type = "None"
+            supplement_dose = 0.0
+        else:
+            supplement_dose = safe_parse_float(request.form.get("supplement_dose", 0), 0.0) or 0.0
+
+        kno3_dose = safe_parse_float(request.form.get("kno3_dose", 0), 0.0) or 0.0
 
         air_flow_rate = optional_float(request.form.get("air_flow_rate"))
         co2_status = request.form.get("co2_status", "Not Recorded")
@@ -499,7 +621,8 @@ def process():
         spreadsheet = get_spreadsheet()
         worksheet = spreadsheet.worksheet(container)
 
-        stored_culture_start_date = get_container_start_date(spreadsheet, container)
+        meta = get_container_metadata(spreadsheet, container)
+        stored_culture_start_date = meta["culture_start_date"]
 
         if not stored_culture_start_date:
             if not culture_start_date_input:
@@ -508,8 +631,10 @@ def process():
                     "Please enter the Day 1 / culture start date once."
                 )
             datetime.strptime(culture_start_date_input, "%Y-%m-%d")
-            save_container_start_date(spreadsheet, container, culture_start_date_input)
             stored_culture_start_date = culture_start_date_input
+
+        # Keep container metadata synced with active strain & pH window
+        save_container_metadata(spreadsheet, container, stored_culture_start_date, strain, ph_min, ph_max)
 
         day = calculate_culture_day(stored_culture_start_date, data_collection_date)
 
@@ -522,9 +647,12 @@ def process():
 
         pooled_data = get_pooled_historical_data(spreadsheet, container, historical_data)
 
-        ai_result = run_advanced_ai_pipeline(
+        ai_result = run_universal_ai_pipeline(
             pooled_data=pooled_data,
             container=container,
+            strain=strain,
+            optimal_ph_min=ph_min,
+            optimal_ph_max=ph_max,
             day=day,
             system_type=system_type,
             container_type=container_type,
@@ -536,7 +664,8 @@ def process():
             avg_ph=avg_ph,
             nitrate=nitrate_for_ai,
             nitrate_status=nitrate_status,
-            pineapple_dose=pineapple_dose,
+            supplement_type=supplement_type,
+            supplement_dose=supplement_dose,
             kno3_dose=kno3_dose,
             harvest_target_od=harvest_target_od,
             days_since_last_sample=elapsed_days,
@@ -556,11 +685,13 @@ def process():
         next_od_predicted = ai_result["next_od_predicted"]
         harvest_info = ai_result["harvest_info"]
         kno3_advice = ai_result["kno3_advice"]
-        pineapple_advice = ai_result["pineapple_advice"]
+        supplement_advice = ai_result["supplement_advice"]
         co2_advice = ai_result["co2_advice"]
 
         culture_health = classify_culture_health(
             avg_ph=avg_ph,
+            ph_min=ph_min,
+            ph_max=ph_max,
             nitrate=nitrate_for_ai,
             avg_od=avg_od,
             predicted_next_od=next_od_predicted
@@ -594,7 +725,7 @@ def process():
             avg_ph,
             nitrate,
             nitrate_status,
-            pineapple_dose,
+            supplement_dose,
             kno3_dose,
             air_flow_rate,
             co2_status,
@@ -614,12 +745,16 @@ def process():
             harvest_info["harvest_status"],
             harvest_info["readiness_percent"],
             kno3_advice,
-            pineapple_advice,
+            supplement_advice,
             co2_advice,
             culture_health,
             biomass_g,
             harvested,
-            notes
+            notes,
+            strain,
+            ph_min,
+            ph_max,
+            supplement_type
         ]
 
         worksheet.append_row(new_row)
@@ -629,6 +764,10 @@ def process():
         return jsonify({
             "status": "success",
             "container": container,
+            "strain": strain,
+            "optimal_ph_min": ph_min,
+            "optimal_ph_max": ph_max,
+            "supplement_type": supplement_type,
             "culture_start_date": stored_culture_start_date,
             "data_collection_date": data_collection_date,
             "auto_day": day,
@@ -638,7 +777,7 @@ def process():
             "nitrate_status": nitrate_status,
             "next_od_predicted": next_od_predicted,
             "kno3_advice": kno3_advice,
-            "pineapple_advice": pineapple_advice,
+            "supplement_advice": supplement_advice,
             "co2_advice": co2_advice,
             "optimal_summary": ai_result["optimal_summary"],
             "culture_health": culture_health,
