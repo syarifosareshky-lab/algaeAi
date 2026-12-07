@@ -1,79 +1,671 @@
-import os, json
-from flask import Flask, render_template, request, jsonify
-import gspread
-from google.oauth2.service_account import Credentials
+import os
+import re
+import json
 from datetime import datetime
-from model_logic import train_and_predict_pineapple
+from zoneinfo import ZoneInfo
+from io import BytesIO
+
+import gspread
+import numpy as np
+from flask import Flask, render_template, request, jsonify
+from google.oauth2.service_account import Credentials
+from PIL import Image, UnidentifiedImageError
+
+from model_logic import (
+    train_and_predict_next_od,
+    estimate_harvest_time,
+    recommend_kno3,
+    recommend_pineapple,
+    recommend_co2,
+    classify_culture_health
+)
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8 MB upload limit
+
+SPREADSHEET_NAME = "Algae_Data_Master"
+METADATA_SHEET_NAME = "Container_Metadata"
+METADATA_HEADERS = ["Container", "CultureStartDate"]
+VALID_CONTAINER_RE = re.compile(r"^[A-Za-z0-9_-]{1,50}$")
+
+STANDARD_HEADERS = [
+    "Container",
+    "Date",
+    "Time",
+    "Day",
+    "SystemType",
+    "ContainerType",
+    "CultureCondition",
+    "Volume(L)",
+    "SamplingVolume(L)",
+    "PreviousOD",
+    "OD1",
+    "OD2",
+    "OD3",
+    "AvgOD",
+    "pH1",
+    "pH2",
+    "pH3",
+    "AvgPH",
+    "Nitrate",
+    "NitrateStatus",
+    "PineappleDose",
+    "KNO3Dose",
+    "AirFlowRate_L_min",
+    "CO2Status",
+    "CO2FlowRate_L_min",
+    "CO2Duration_min",
+    "ImageUploaded",
+    "ImageMeanR",
+    "ImageMeanG",
+    "ImageMeanB",
+    "ImageBrightness",
+    "ImageGreenIndex",
+    "ImageExcessGreen",
+    "ImageBrownIndex",
+    "NextOD_Predicted",
+    "HarvestTargetOD",
+    "DaysToHarvest",
+    "HarvestStatus",
+    "HarvestReadiness(%)",
+    "KNO3_Advice",
+    "Pineapple_Advice",
+    "CO2_Advice",
+    "CultureHealth",
+    "Biomass_g",
+    "Harvested",
+    "Notes"
+]
+
+_cached_client = None
+
 
 def get_google_client():
-    scopes = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
+    global _cached_client
+    if _cached_client is not None:
+        return _cached_client
+
+    scopes = [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/drive"
+    ]
+
     creds_json = os.environ.get("GOOGLE_CREDENTIALS")
     if not creds_json:
-        raise ValueError("GOOGLE_CREDENTIALS not found in Render Environment Variables!")
-    creds_dict = json.loads(creds_json)
-    creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
-    return gspread.authorize(creds)
+        raise ValueError("GOOGLE_CREDENTIALS not found in Render Environment Variables.")
 
-@app.route('/')
-def index():
-    return render_template('index.html')
-
-@app.route('/process', methods=['POST'])
-def process():
     try:
-        # 1. Capture Inputs
-        container = request.form.get('container') 
-        vol_ml = float(request.form.get('volume', 10000))
-        nitrate = float(request.form.get('nitrate'))
-        
-        # 2. Average Triplicates (n=3)
-        ph_vals = [float(request.form.get(f'ph{i}')) for i in range(1, 4)]
-        avg_ph = round(sum(ph_vals) / 3, 2)
-        
-        od_vals = [float(request.form.get(f'od{i}')) for i in range(1, 4)]
-        avg_od = round(sum(od_vals) / 3, 4)
+        creds_dict = json.loads(creds_json)
+    except json.JSONDecodeError:
+        raise ValueError("GOOGLE_CREDENTIALS is not valid JSON. Check your Render environment variable.")
 
-        # 3. Expert Logic: Nitrate (Target 80ppm)
-        kno3_advice = "Status: Stable"
-        if nitrate < 70:
-            kno3_ml = ((80 - nitrate) / 6) * (vol_ml / 10000)
-            kno3_advice = f"ADD {round(kno3_ml, 2)} ml KNO3"
-        elif nitrate > 110:
-            kno3_advice = "HIGH: Skip Dosing"
-        
-        # 4. Expert Logic: pH Safety
-        ph_warn = "SYSTEM HEALTHY"
-        if avg_ph < 8.2: ph_warn = "CRITICAL: ACIDIC (Stop Pineapple)"
-        elif avg_ph > 10.2: ph_warn = "WARNING: HIGH pH"
+    creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
+    _cached_client = gspread.authorize(creds)
+    return _cached_client
 
-        # 5. AI Brain Call
-        client = get_google_client()
-        ws = client.open("Algae_Data_Master").worksheet(container)
-        historical_data = ws.get_all_values()
-        
-        pineapple_dose, pred_od = train_and_predict_pineapple(historical_data, avg_ph, nitrate, vol_ml)
 
-        # 6. Log to Google Sheets (Vol, Date, OD1-3, AvgOD, pH1-3, AvgPH, Nitrate)
-        date_str = datetime.now().strftime("%Y-%m-%d")
-        new_row = [vol_ml/1000, date_str, od_vals[0], od_vals[1], od_vals[2], avg_od,
-                   ph_vals[0], ph_vals[1], ph_vals[2], avg_ph, nitrate]
-        ws.append_row(new_row)
-        
-        # Refresh history after append for the graph
-        updated_history = ws.get_all_values()
+def get_spreadsheet():
+    client = get_google_client()
+    return client.open(SPREADSHEET_NAME)
+
+
+def validate_container_name(container):
+    if not container or not VALID_CONTAINER_RE.match(container):
+        raise ValueError("Invalid container name. Use letters, numbers, underscores, or hyphens only.")
+
+
+def ensure_header_from_values(worksheet, values):
+    if not values:
+        worksheet.append_row(STANDARD_HEADERS)
+        return [STANDARD_HEADERS]
+
+    if values[0] != STANDARD_HEADERS:
+        worksheet.resize(rows=max(len(values), 1000), cols=len(STANDARD_HEADERS))
+        worksheet.update("A1", [STANDARD_HEADERS])
+        values[0] = STANDARD_HEADERS
+
+    return values
+
+
+def optional_float(form_value):
+    if form_value is None or str(form_value).strip() == "":
+        return ""
+    return float(form_value)
+
+
+def safe_parse_float(value):
+    try:
+        if value is None or value == "":
+            return None
+        return float(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def get_previous_od_from_history(historical_data, current_avg_od):
+    if not historical_data or len(historical_data) <= 1:
+        return current_avg_od
+
+    headers = historical_data[0]
+    avg_od_idx = headers.index("AvgOD") if "AvgOD" in headers else 13
+
+    for row in reversed(historical_data[1:]):
+        if len(row) > avg_od_idx:
+            last_avg_od = safe_parse_float(row[avg_od_idx])
+            if last_avg_od is not None:
+                return round(last_avg_od, 4)
+
+    return current_avg_od
+
+
+def extract_image_features(image_file):
+    if not image_file or image_file.filename == "":
+        return {
+            "ImageUploaded": "No",
+            "ImageMeanR": "",
+            "ImageMeanG": "",
+            "ImageMeanB": "",
+            "ImageBrightness": "",
+            "ImageGreenIndex": "",
+            "ImageExcessGreen": "",
+            "ImageBrownIndex": ""
+        }
+
+    try:
+        image_bytes = image_file.read()
+        image = Image.open(BytesIO(image_bytes)).convert("RGB")
+    except (UnidentifiedImageError, OSError):
+        raise ValueError("Uploaded file is not a valid PNG or JPEG image.")
+
+    image = image.resize((300, 300))
+    arr = np.asarray(image, dtype=np.float64)
+
+    mean_r = float(arr[:, :, 0].mean())
+    mean_g = float(arr[:, :, 1].mean())
+    mean_b = float(arr[:, :, 2].mean())
+
+    brightness = (mean_r + mean_g + mean_b) / 3.0
+    rgb_total = mean_r + mean_g + mean_b
+
+    if rgb_total == 0:
+        green_index = 0.0
+        brown_index = 0.0
+    else:
+        green_index = mean_g / rgb_total
+        brown_index = (mean_r + mean_g) / rgb_total
+
+    excess_green = (2.0 * mean_g) - mean_r - mean_b
+
+    return {
+        "ImageUploaded": "Yes",
+        "ImageMeanR": round(mean_r, 3),
+        "ImageMeanG": round(mean_g, 3),
+        "ImageMeanB": round(mean_b, 3),
+        "ImageBrightness": round(brightness, 3),
+        "ImageGreenIndex": round(green_index, 5),
+        "ImageExcessGreen": round(excess_green, 3),
+        "ImageBrownIndex": round(brown_index, 5)
+    }
+
+
+def apply_harvest_override(harvest_status, avg_ph, co2_status):
+    if harvest_status == "READY TO HARVEST":
+        return {
+            "kno3_advice": "No KNO3 addition - harvest target reached",
+            "pineapple_advice": "No pineapple addition - harvest target reached",
+            "co2_advice": recommend_co2(avg_ph, co2_status)
+        }
+    return None
+
+
+def get_or_create_metadata_worksheet(spreadsheet):
+    try:
+        metadata_ws = spreadsheet.worksheet(METADATA_SHEET_NAME)
+    except gspread.exceptions.WorksheetNotFound:
+        metadata_ws = spreadsheet.add_worksheet(
+            title=METADATA_SHEET_NAME,
+            rows=1000,
+            cols=len(METADATA_HEADERS)
+        )
+        metadata_ws.append_row(METADATA_HEADERS)
+        return metadata_ws, [METADATA_HEADERS]
+
+    values = metadata_ws.get_all_values()
+    if not values:
+        metadata_ws.append_row(METADATA_HEADERS)
+        values = [METADATA_HEADERS]
+    elif values[0] != METADATA_HEADERS:
+        metadata_ws.resize(rows=max(len(values), 1000), cols=len(METADATA_HEADERS))
+        metadata_ws.update("A1", [METADATA_HEADERS])
+        values[0] = METADATA_HEADERS
+
+    return metadata_ws, values
+
+
+def get_container_start_date(spreadsheet, container):
+    _, values = get_or_create_metadata_worksheet(spreadsheet)
+    for row in values[1:]:
+        if len(row) >= 2 and row[0] == container and row[1]:
+            return row[1]
+    return ""
+
+
+def save_container_start_date(spreadsheet, container, culture_start_date):
+    metadata_ws, values = get_or_create_metadata_worksheet(spreadsheet)
+    for idx, row in enumerate(values[1:], start=2):
+        if len(row) >= 1 and row[0] == container:
+            metadata_ws.update(f"B{idx}", [[culture_start_date]])
+            return
+    metadata_ws.append_row([container, culture_start_date])
+
+
+def calculate_culture_day(culture_start_date, data_collection_date):
+    start_dt = datetime.strptime(culture_start_date, "%Y-%m-%d").date()
+    collection_dt = datetime.strptime(data_collection_date, "%Y-%m-%d").date()
+
+    if collection_dt < start_dt:
+        raise ValueError("Data collection date cannot be earlier than the culture start date.")
+
+    return (collection_dt - start_dt).days + 1
+
+
+@app.errorhandler(413)
+def file_too_large(_error):
+    return jsonify({
+        "status": "error",
+        "message": "Uploaded image exceeds the 8 MB size limit."
+    }), 413
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/containers", methods=["GET"])
+def containers():
+    try:
+        spreadsheet = get_spreadsheet()
+        worksheets = spreadsheet.worksheets()
+
+        ai_tabs = [ws.title for ws in worksheets if ws.title.endswith("_AI")]
+        names = ai_tabs if ai_tabs else [
+            ws.title for ws in worksheets if ws.title != METADATA_SHEET_NAME
+        ]
 
         return jsonify({
             "status": "success",
-            "kno3": kno3_advice,
-            "ph_warn": ph_warn,
-            "pineapple": f"{pineapple_dose} ml",
-            "prediction": f"Day +1 Predicted OD: {pred_od}",
-            "history": updated_history
+            "containers": names
         })
     except Exception as e:
-        return jsonify({"status": "error", "message": str(e)})
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 500
+
+
+@app.route("/create_container", methods=["POST"])
+def create_container():
+    try:
+        container_name = request.form.get("container_name", "").strip()
+        culture_start_date = request.form.get("culture_start_date", "").strip()
+
+        validate_container_name(container_name)
+
+        if not culture_start_date:
+            raise ValueError("Culture start date / Day 1 date is required when creating a new container.")
+
+        datetime.strptime(culture_start_date, "%Y-%m-%d")
+
+        if not container_name.endswith("_AI"):
+            container_name = container_name + "_AI"
+
+        spreadsheet = get_spreadsheet()
+
+        try:
+            spreadsheet.worksheet(container_name)
+        except gspread.exceptions.WorksheetNotFound:
+            worksheet = spreadsheet.add_worksheet(
+                title=container_name,
+                rows=1000,
+                cols=len(STANDARD_HEADERS)
+            )
+            worksheet.append_row(STANDARD_HEADERS)
+
+        save_container_start_date(spreadsheet, container_name, culture_start_date)
+
+        return jsonify({
+            "status": "success",
+            "message": f"{container_name} is ready. Day 1 date saved as {culture_start_date}.",
+            "container": container_name,
+            "culture_start_date": culture_start_date
+        })
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 400
+
+
+@app.route("/container_meta/<container>", methods=["GET"])
+def container_meta(container):
+    try:
+        validate_container_name(container)
+        spreadsheet = get_spreadsheet()
+        culture_start_date = get_container_start_date(spreadsheet, container)
+
+        return jsonify({
+            "status": "success",
+            "container": container,
+            "culture_start_date": culture_start_date,
+            "has_culture_start_date": bool(culture_start_date)
+        })
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 400
+
+
+@app.route("/history/<container>", methods=["GET"])
+def history(container):
+    try:
+        validate_container_name(container)
+        spreadsheet = get_spreadsheet()
+        worksheet = spreadsheet.worksheet(container)
+
+        raw_values = worksheet.get_all_values()
+        rows = ensure_header_from_values(worksheet, raw_values)
+
+        return jsonify({
+            "status": "success",
+            "history": rows
+        })
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 400
+
+
+@app.route("/process", methods=["POST"])
+def process():
+    try:
+        container = request.form.get("container", "").strip()
+        validate_container_name(container)
+
+        data_collection_date = request.form.get("data_collection_date", "").strip()
+        culture_start_date_input = request.form.get("culture_start_date_existing", "").strip()
+
+        if not data_collection_date:
+            raise ValueError("Please enter the data collection date.")
+
+        datetime.strptime(data_collection_date, "%Y-%m-%d")
+
+        system_type = request.form.get("system_type", "").strip()
+        container_type = request.form.get("container_type", "").strip()
+
+        if container_type == "Other":
+            other_liter = request.form.get("other_container_liter", "").strip()
+            other_kind = request.form.get("other_container_kind", "").strip()
+            other_kind_text = request.form.get("other_container_kind_text", "").strip()
+
+            if not other_liter:
+                raise ValueError("Please enter the custom container liter/capacity.")
+            if not other_kind:
+                raise ValueError("Please choose the custom container type.")
+            if other_kind == "Other":
+                if not other_kind_text:
+                    raise ValueError("Please enter the custom container type name.")
+                other_kind = other_kind_text
+
+            container_type = f"{other_liter}L {other_kind}"
+
+        culture_condition = request.form.get("culture_condition", "").strip()
+        volume_l = float(request.form.get("volume_l"))
+        sampling_volume_l = float(request.form.get("sampling_volume_l", 0))
+
+        nitrate_raw = request.form.get("nitrate", "").strip()
+        if nitrate_raw == "":
+            nitrate = ""
+            nitrate_status = "Not Measured"
+            nitrate_for_ai = 80.0
+        else:
+            nitrate = float(nitrate_raw)
+            nitrate_for_ai = nitrate
+            nitrate_status = "Measured"
+
+        pineapple_dose = float(request.form.get("pineapple_dose", 0))
+        kno3_dose = float(request.form.get("kno3_dose", 0))
+
+        air_flow_rate = optional_float(request.form.get("air_flow_rate"))
+        co2_status = request.form.get("co2_status", "Not Recorded")
+        co2_flow_rate = optional_float(request.form.get("co2_flow_rate"))
+        co2_duration_min = optional_float(request.form.get("co2_duration_min"))
+
+        harvest_target_od = float(request.form.get("harvest_target_od", 1.0))
+
+        biomass_raw = request.form.get("biomass_g", "").strip()
+        biomass_g = float(biomass_raw) if biomass_raw else ""
+
+        harvested = request.form.get("harvested", "No")
+        notes = request.form.get("notes", "").strip()
+
+        ph_vals = []
+        od_vals = []
+
+        for i in range(1, 4):
+            ph_value = request.form.get(f"ph{i}")
+            od_value = request.form.get(f"od{i}")
+
+            if ph_value is None or ph_value == "":
+                raise ValueError(f"pH reading {i} is missing.")
+            if od_value is None or od_value == "":
+                raise ValueError(f"OD680 reading {i} is missing.")
+
+            ph_vals.append(float(ph_value))
+            od_vals.append(float(od_value))
+
+        avg_ph = round(sum(ph_vals) / 3.0, 2)
+        avg_od = round(sum(od_vals) / 3.0, 4)
+
+        image_file = request.files.get("culture_image")
+        image_features = extract_image_features(image_file)
+
+        spreadsheet = get_spreadsheet()
+        worksheet = spreadsheet.worksheet(container)
+
+        stored_culture_start_date = get_container_start_date(spreadsheet, container)
+
+        if not stored_culture_start_date:
+            if not culture_start_date_input:
+                raise ValueError(
+                    "This container does not have a saved culture start date yet. "
+                    "Please enter the Day 1 / culture start date once."
+                )
+            datetime.strptime(culture_start_date_input, "%Y-%m-%d")
+            save_container_start_date(spreadsheet, container, culture_start_date_input)
+            stored_culture_start_date = culture_start_date_input
+
+        day = calculate_culture_day(stored_culture_start_date, data_collection_date)
+
+        raw_values = worksheet.get_all_values()
+        historical_data = ensure_header_from_values(worksheet, raw_values)
+
+        previous_od = get_previous_od_from_history(historical_data, avg_od)
+
+        next_od_predicted = train_and_predict_next_od(
+            historical_data=historical_data,
+            day=day,
+            system_type=system_type,
+            container_type=container_type,
+            culture_condition=culture_condition,
+            volume_l=volume_l,
+            sampling_volume_l=sampling_volume_l,
+            previous_od=previous_od,
+            avg_od=avg_od,
+            avg_ph=avg_ph,
+            nitrate=nitrate_for_ai,
+            pineapple_dose=pineapple_dose,
+            kno3_dose=kno3_dose,
+            air_flow_rate=air_flow_rate,
+            co2_status=co2_status,
+            co2_flow_rate=co2_flow_rate,
+            co2_duration_min=co2_duration_min,
+            image_mean_r=image_features["ImageMeanR"],
+            image_mean_g=image_features["ImageMeanG"],
+            image_mean_b=image_features["ImageMeanB"],
+            image_brightness=image_features["ImageBrightness"],
+            image_green_index=image_features["ImageGreenIndex"],
+            image_excess_green=image_features["ImageExcessGreen"],
+            image_brown_index=image_features["ImageBrownIndex"]
+        )
+
+        harvest_info = estimate_harvest_time(
+            current_od=avg_od,
+            predicted_next_od=next_od_predicted,
+            target_od=harvest_target_od
+        )
+
+        override_advice = apply_harvest_override(
+            harvest_status=harvest_info["harvest_status"],
+            avg_ph=avg_ph,
+            co2_status=co2_status
+        )
+
+        if override_advice:
+            kno3_advice = override_advice["kno3_advice"]
+            pineapple_advice = override_advice["pineapple_advice"]
+            co2_advice = override_advice["co2_advice"]
+        else:
+            if nitrate_status == "Not Measured":
+                kno3_advice = "Nitrate not measured - cannot calculate KNO3 advice"
+                pineapple_advice = "Nitrate not measured - use pH and culture observation before dosing"
+            else:
+                kno3_advice = recommend_kno3(
+                    nitrate=nitrate_for_ai,
+                    volume_l=volume_l
+                )
+                pineapple_advice = recommend_pineapple(
+                    avg_ph=avg_ph,
+                    nitrate=nitrate_for_ai,
+                    volume_l=volume_l,
+                    current_pineapple_dose=pineapple_dose
+                )
+            co2_advice = recommend_co2(avg_ph, co2_status)
+
+        culture_health = classify_culture_health(
+            avg_ph=avg_ph,
+            nitrate=nitrate_for_ai,
+            avg_od=avg_od,
+            predicted_next_od=next_od_predicted
+        )
+
+        if nitrate_status == "Not Measured":
+            culture_health = culture_health + " | Nitrate not measured"
+
+        malaysia_time = datetime.now(ZoneInfo("Asia/Kuala_Lumpur"))
+        date_str = data_collection_date
+        time_str = malaysia_time.strftime("%H:%M:%S")
+
+        new_row = [
+            container,
+            date_str,
+            time_str,
+            day,
+            system_type,
+            container_type,
+            culture_condition,
+            volume_l,
+            sampling_volume_l,
+            previous_od,
+            od_vals[0],
+            od_vals[1],
+            od_vals[2],
+            avg_od,
+            ph_vals[0],
+            ph_vals[1],
+            ph_vals[2],
+            avg_ph,
+            nitrate,
+            nitrate_status,
+            pineapple_dose,
+            kno3_dose,
+            air_flow_rate,
+            co2_status,
+            co2_flow_rate,
+            co2_duration_min,
+            image_features["ImageUploaded"],
+            image_features["ImageMeanR"],
+            image_features["ImageMeanG"],
+            image_features["ImageMeanB"],
+            image_features["ImageBrightness"],
+            image_features["ImageGreenIndex"],
+            image_features["ImageExcessGreen"],
+            image_features["ImageBrownIndex"],
+            next_od_predicted,
+            harvest_target_od,
+            harvest_info["days_to_harvest"],
+            harvest_info["harvest_status"],
+            harvest_info["readiness_percent"],
+            kno3_advice,
+            pineapple_advice,
+            co2_advice,
+            culture_health,
+            biomass_g,
+            harvested,
+            notes
+        ]
+
+        worksheet.append_row(new_row)
+
+        updated_history = historical_data + [[str(v) if v != "" else "" for v in new_row]]
+
+        return jsonify({
+            "status": "success",
+            "container": container,
+            "culture_start_date": stored_culture_start_date,
+            "data_collection_date": data_collection_date,
+            "auto_day": day,
+            "avg_ph": avg_ph,
+            "avg_od": avg_od,
+            "previous_od": previous_od,
+            "nitrate_status": nitrate_status,
+            "next_od_predicted": next_od_predicted,
+            "kno3_advice": kno3_advice,
+            "pineapple_advice": pineapple_advice,
+            "co2_advice": co2_advice,
+            "culture_health": culture_health,
+            "harvest_status": harvest_info["harvest_status"],
+            "days_to_harvest": harvest_info["days_to_harvest"],
+            "readiness_percent": harvest_info["readiness_percent"],
+            "image_uploaded": image_features["ImageUploaded"],
+            "image_green_index": image_features["ImageGreenIndex"],
+            "image_brightness": image_features["ImageBrightness"],
+            "history": updated_history
+        })
+
+    except gspread.exceptions.WorksheetNotFound:
+        return jsonify({
+            "status": "error",
+            "message": "Worksheet not found. Please create the container first."
+        }), 404
+
+    except gspread.exceptions.SpreadsheetNotFound:
+        return jsonify({
+            "status": "error",
+            "message": "Google Sheet not found. Make sure the sheet name is Algae_Data_Master and shared with your service account."
+        }), 404
+
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 400
+
 
 if __name__ == "__main__":
-    app.run(host='0.0.0.0', port=int(os.environ.get("PORT", 5000)))
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5000))
+    )
