@@ -7,6 +7,7 @@ import pandas as pd
 from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
+from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import r2_score, root_mean_squared_error
 from sklearn.model_selection import KFold
@@ -129,10 +130,11 @@ def run_advanced_ai_pipeline(
     Full prescriptive bioprocess AI pipeline:
     1. Cross-container pooled training with K-Fold tournament across 4 ML models
        (Random Forest, Gradient Boosting, SVR, ANN/MLP).
-    2. 24-hour OD680 forecast with biological stress guardrails.
-    3. 14-day autoregressive growth trajectory rollout.
-    4. In-silico prescriptive (Pineapple, KNO3) dose optimization.
-    5. Live OD680 -> DCW (g/L) calibration, specific growth rate (mu), and driver attribution.
+    2. Model-agnostic permutation importance for live driver attribution.
+    3. 24-hour OD680 forecast with biological stress guardrails.
+    4. 14-day autoregressive growth trajectory rollout.
+    5. In-silico prescriptive (Pineapple, KNO3) dose optimization.
+    6. Live OD680 -> DCW (g/L) calibration and specific growth rate (mu).
     """
     trained_pipeline = None
     winning_model = "Biological Guardrail Fallback"
@@ -318,14 +320,21 @@ def run_advanced_ai_pipeline(
                     model_rmse = round(best_rmse, 4)
                     model_r2 = leaderboard[0]["r2"]
 
-                    model_step = trained_pipeline.named_steps["model"]
-                    if hasattr(model_step, "feature_importances_"):
-                        feat_names = trained_pipeline.named_steps["prep"].get_feature_names_out()
-                        importances = model_step.feature_importances_
-                        pairs = sorted(zip(feat_names, importances), key=lambda x: x[1], reverse=True)[:4]
-                        for fname, imp in pairs:
-                            clean_name = fname.replace("num__", "").replace("cat__", "")
-                            top_drivers.append(f"{clean_name} ({round(imp * 100, 1)}%)")
+                    # Model-agnostic permutation importance (works for SVR, ANN, RF, and GB)
+                    perm = permutation_importance(
+                        trained_pipeline,
+                        X,
+                        y,
+                        n_repeats=8,
+                        random_state=42,
+                        scoring="neg_root_mean_squared_error"
+                    )
+                    pairs = sorted(zip(feature_cols, perm.importances_mean), key=lambda x: x[1], reverse=True)
+                    positive_pairs = [(f, imp) for f, imp in pairs if imp > 0][:3]
+                    total_imp = sum(imp for _, imp in positive_pairs) or 1.0
+                    for fname, imp in positive_pairs:
+                        pct = round((imp / total_imp) * 100, 1)
+                        top_drivers.append(f"{fname} ({pct}%)")
     except Exception:
         trained_pipeline = None
 
