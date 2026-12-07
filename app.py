@@ -1,542 +1,307 @@
-import math
-import pandas as pd
+import os
+import re
+import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from io import BytesIO
 
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.preprocessing import OneHotEncoder
-from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import Pipeline
+import gspread
+import numpy as np
+from flask import Flask, render_template, request, jsonify
+from google.oauth2.service_account import Credentials
+from PIL import Image, UnidentifiedImageError
+
+from model_logic import (
+    train_and_predict_next_od,
+    estimate_harvest_time,
+    recommend_kno3,
+    recommend_pineapple,
+    recommend_co2,
+    classify_culture_health
+)
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8 MB upload limit
+
+SPREADSHEET_NAME = "Algae_Data_Master"
+METADATA_SHEET_NAME = "Container_Metadata"
+METADATA_HEADERS = ["Container", "CultureStartDate"]
+VALID_CONTAINER_RE = re.compile(r"^[A-Za-z0-9_-]{1,50}$")
+
+STANDARD_HEADERS = [
+    "Container",
+    "Date",
+    "Time",
+    "Day",
+    "SystemType",
+    "ContainerType",
+    "CultureCondition",
+    "Volume(L)",
+    "SamplingVolume(L)",
+    "PreviousOD",
+    "OD1",
+    "OD2",
+    "OD3",
+    "AvgOD",
+    "pH1",
+    "pH2",
+    "pH3",
+    "AvgPH",
+    "Nitrate",
+    "NitrateStatus",
+    "PineappleDose",
+    "KNO3Dose",
+    "AirFlowRate_L_min",
+    "CO2Status",
+    "CO2FlowRate_L_min",
+    "CO2Duration_min",
+    "ImageUploaded",
+    "ImageMeanR",
+    "ImageMeanG",
+    "ImageMeanB",
+    "ImageBrightness",
+    "ImageGreenIndex",
+    "ImageExcessGreen",
+    "ImageBrownIndex",
+    "NextOD_Predicted",
+    "HarvestTargetOD",
+    "DaysToHarvest",
+    "HarvestStatus",
+    "HarvestReadiness(%)",
+    "KNO3_Advice",
+    "Pineapple_Advice",
+    "CO2_Advice",
+    "CultureHealth",
+    "Biomass_g",
+    "Harvested",
+    "Notes"
+]
+
+_cached_client = None
 
 
-def safe_float(value, default=0.0):
+def get_google_client():
+    global _cached_client
+    if _cached_client is not None:
+        return _cached_client
+
+    scopes = [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/drive"
+    ]
+
+    creds_json = os.environ.get("GOOGLE_CREDENTIALS")
+    if not creds_json:
+        raise ValueError("GOOGLE_CREDENTIALS not found in Render Environment Variables.")
+
     try:
-        if value is None or str(value).strip() == "":
-            return default
+        creds_dict = json.loads(creds_json)
+    except json.JSONDecodeError:
+        raise ValueError("GOOGLE_CREDENTIALS is not valid JSON. Check your Render environment variable.")
+
+    creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
+    _cached_client = gspread.authorize(creds)
+    return _cached_client
+
+
+def get_spreadsheet():
+    client = get_google_client()
+    return client.open(SPREADSHEET_NAME)
+
+
+def validate_container_name(container):
+    if not container or not VALID_CONTAINER_RE.match(container):
+        raise ValueError("Invalid container name. Use letters, numbers, underscores, or hyphens only.")
+
+
+def ensure_header_from_values(worksheet, values):
+    if not values:
+        worksheet.append_row(STANDARD_HEADERS)
+        return [STANDARD_HEADERS]
+
+    if values[0] != STANDARD_HEADERS:
+        worksheet.resize(rows=max(len(values), 1000), cols=len(STANDARD_HEADERS))
+        worksheet.update("A1", [STANDARD_HEADERS])
+        values[0] = STANDARD_HEADERS
+
+    return values
+
+
+def optional_float(form_value):
+    if form_value is None or str(form_value).strip() == "":
+        return ""
+    return float(form_value)
+
+
+def safe_parse_float(value):
+    try:
+        if value is None or value == "":
+            return None
         return float(value)
     except (ValueError, TypeError):
-        return default
+        return None
 
 
-def train_and_predict_next_od(
-    historical_data,
-    day,
-    system_type,
-    container_type,
-    culture_condition,
-    volume_l,
-    sampling_volume_l,
-    previous_od,
-    avg_od,
-    avg_ph,
-    nitrate,
-    pineapple_dose,
-    kno3_dose,
-    air_flow_rate=None,
-    co2_status="Not Recorded",
-    co2_flow_rate=None,
-    co2_duration_min=None,
-    image_mean_r=None,
-    image_mean_g=None,
-    image_mean_b=None,
-    image_brightness=None,
-    image_green_index=None,
-    image_excess_green=None,
-    image_brown_index=None
-):
-    """
-    Predict next-day (24-hour) OD680 (680 nm) for biomass growth tracking.
+def get_previous_od_from_history(historical_data, current_avg_od):
+    if not historical_data or len(historical_data) <= 1:
+        return current_avg_od
 
-    Uses:
-    1. Biological rule-based fallback when dataset size is small.
-    2. Random Forest Regressor trained on normalized daily OD680 growth rate
-       (delta_OD / delta_Day) so skipped sampling days do not distort predictions.
-    3. Biological guardrail blending to prevent unstable early ML jumps.
-    """
-    fallback_prediction = fallback_next_od_prediction(
-        current_od=avg_od,
-        previous_od=previous_od,
-        avg_ph=avg_ph,
-        nitrate=nitrate,
-        pineapple_dose=pineapple_dose,
-        kno3_dose=kno3_dose,
-        air_flow_rate=air_flow_rate,
-        co2_status=co2_status,
-        co2_flow_rate=co2_flow_rate
-    )
+    headers = historical_data[0]
+    avg_od_idx = headers.index("AvgOD") if "AvgOD" in headers else 13
+
+    for row in reversed(historical_data[1:]):
+        if len(row) > avg_od_idx:
+            last_avg_od = safe_parse_float(row[avg_od_idx])
+            if last_avg_od is not None:
+                return round(last_avg_od, 4)
+
+    return current_avg_od
+
+
+def extract_image_features(image_file):
+    if not image_file or image_file.filename == "":
+        return {
+            "ImageUploaded": "No",
+            "ImageMeanR": "",
+            "ImageMeanG": "",
+            "ImageMeanB": "",
+            "ImageBrightness": "",
+            "ImageGreenIndex": "",
+            "ImageExcessGreen": "",
+            "ImageBrownIndex": ""
+        }
 
     try:
-        if not historical_data or len(historical_data) < 12:
-            return fallback_prediction
+        image_bytes = image_file.read()
+        image = Image.open(BytesIO(image_bytes)).convert("RGB")
+    except (UnidentifiedImageError, OSError):
+        raise ValueError("Uploaded file is not a valid PNG or JPEG image.")
 
-        df = pd.DataFrame(historical_data[1:], columns=historical_data[0])
+    image = image.resize((300, 300))
+    arr = np.asarray(image, dtype=np.float64)
 
-        required_cols = [
-            "Day",
-            "SystemType",
-            "ContainerType",
-            "CultureCondition",
-            "Volume(L)",
-            "SamplingVolume(L)",
-            "PreviousOD",
-            "AvgOD",
-            "AvgPH",
-            "Nitrate",
-            "PineappleDose",
-            "KNO3Dose"
-        ]
+    mean_r = float(arr[:, :, 0].mean())
+    mean_g = float(arr[:, :, 1].mean())
+    mean_b = float(arr[:, :, 2].mean())
 
-        for col in required_cols:
-            if col not in df.columns:
-                return fallback_prediction
+    brightness = (mean_r + mean_g + mean_b) / 3.0
+    rgb_total = mean_r + mean_g + mean_b
 
-        optional_numeric_cols = [
-            "AirFlowRate_L_min",
-            "CO2FlowRate_L_min",
-            "CO2Duration_min",
-            "ImageMeanR",
-            "ImageMeanG",
-            "ImageMeanB",
-            "ImageBrightness",
-            "ImageGreenIndex",
-            "ImageExcessGreen",
-            "ImageBrownIndex"
-        ]
-
-        optional_categorical_cols = ["CO2Status"]
-
-        numeric_cols = [
-            "Day",
-            "Volume(L)",
-            "SamplingVolume(L)",
-            "PreviousOD",
-            "AvgOD",
-            "AvgPH",
-            "Nitrate",
-            "PineappleDose",
-            "KNO3Dose"
-        ]
-
-        for col in numeric_cols:
-            df[col] = pd.to_numeric(df[col], errors="coerce")
-
-        for col in optional_numeric_cols:
-            if col in df.columns:
-                df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
-            else:
-                df[col] = 0.0
-
-        for col in optional_categorical_cols:
-            if col not in df.columns:
-                df[col] = "Not Recorded"
-            df[col] = df[col].replace("", "Not Recorded").fillna("Not Recorded")
-
-        categorical_cols = [
-            "SystemType",
-            "ContainerType",
-            "CultureCondition",
-            "CO2Status"
-        ]
-
-        df = df.dropna(subset=numeric_cols)
-
-        if len(df) < 12:
-            return fallback_prediction
-
-        df = df.sort_values(by=["Day"]).reset_index(drop=True)
-
-        # Normalize target to daily OD680 change rate so non-daily sampling intervals
-        # (e.g., 2-4 days between readings) train on true per-day biomass kinetics.
-        df["DaysElapsed"] = df["Day"].shift(-1) - df["Day"]
-        df["NextRecordedOD"] = df["AvgOD"].shift(-1)
-        train_df = df.dropna(subset=["DaysElapsed", "NextRecordedOD"]).copy()
-        train_df = train_df[train_df["DaysElapsed"] > 0]
-
-        if len(train_df) < 10:
-            return fallback_prediction
-
-        train_df["DailyODDelta"] = (
-            (train_df["NextRecordedOD"] - train_df["AvgOD"]) / train_df["DaysElapsed"]
-        )
-
-        feature_cols = [
-            "Day",
-            "SystemType",
-            "ContainerType",
-            "CultureCondition",
-            "Volume(L)",
-            "SamplingVolume(L)",
-            "PreviousOD",
-            "AvgOD",
-            "AvgPH",
-            "Nitrate",
-            "PineappleDose",
-            "KNO3Dose",
-            "AirFlowRate_L_min",
-            "CO2Status",
-            "CO2FlowRate_L_min",
-            "CO2Duration_min",
-            "ImageMeanR",
-            "ImageMeanG",
-            "ImageMeanB",
-            "ImageBrightness",
-            "ImageGreenIndex",
-            "ImageExcessGreen",
-            "ImageBrownIndex"
-        ]
-
-        X = train_df[feature_cols]
-        y = train_df["DailyODDelta"]
-
-        preprocessor = ColumnTransformer(
-            transformers=[
-                ("cat", OneHotEncoder(handle_unknown="ignore"), categorical_cols)
-            ],
-            remainder="passthrough"
-        )
-
-        model = RandomForestRegressor(
-            n_estimators=200,
-            max_depth=7,
-            min_samples_leaf=2,
-            random_state=42
-        )
-
-        pipeline = Pipeline(
-            steps=[
-                ("preprocessor", preprocessor),
-                ("model", model)
-            ]
-        )
-
-        pipeline.fit(X, y)
-
-        input_now = pd.DataFrame([{
-            "Day": day,
-            "SystemType": system_type,
-            "ContainerType": container_type,
-            "CultureCondition": culture_condition,
-            "Volume(L)": volume_l,
-            "SamplingVolume(L)": sampling_volume_l,
-            "PreviousOD": previous_od,
-            "AvgOD": avg_od,
-            "AvgPH": avg_ph,
-            "Nitrate": nitrate,
-            "PineappleDose": pineapple_dose,
-            "KNO3Dose": kno3_dose,
-            "AirFlowRate_L_min": safe_float(air_flow_rate, 0.0),
-            "CO2Status": co2_status or "Not Recorded",
-            "CO2FlowRate_L_min": safe_float(co2_flow_rate, 0.0),
-            "CO2Duration_min": safe_float(co2_duration_min, 0.0),
-            "ImageMeanR": safe_float(image_mean_r, 0.0),
-            "ImageMeanG": safe_float(image_mean_g, 0.0),
-            "ImageMeanB": safe_float(image_mean_b, 0.0),
-            "ImageBrightness": safe_float(image_brightness, 0.0),
-            "ImageGreenIndex": safe_float(image_green_index, 0.0),
-            "ImageExcessGreen": safe_float(image_excess_green, 0.0),
-            "ImageBrownIndex": safe_float(image_brown_index, 0.0)
-        }])
-
-        predicted_daily_delta = float(pipeline.predict(input_now)[0])
-        ml_prediction = max(avg_od + predicted_daily_delta, 0.0)
-
-        prediction = guardrail_ml_prediction(
-            ml_prediction=ml_prediction,
-            fallback_prediction=fallback_prediction,
-            current_od=avg_od,
-            avg_ph=avg_ph,
-            nitrate=nitrate,
-            co2_status=co2_status
-        )
-
-        return round(prediction, 4)
-
-    except Exception:
-        return fallback_prediction
-
-
-def guardrail_ml_prediction(
-    ml_prediction,
-    fallback_prediction,
-    current_od,
-    avg_ph,
-    nitrate,
-    co2_status="Not Recorded"
-):
-    """
-    Blend ML output with biological fallback so early small-sample models
-    cannot produce unphysical jumps or violate pH/nitrate stress limits.
-    """
-    ml_prediction = safe_float(ml_prediction, fallback_prediction)
-    fallback_prediction = safe_float(fallback_prediction, current_od)
-    current_od = safe_float(current_od, 0.0)
-    avg_ph = safe_float(avg_ph, 7.0)
-    nitrate = safe_float(nitrate, 0.0)
-    co2_status = str(co2_status or "Not Recorded").upper()
-
-    max_reasonable_gap = max(0.18, current_od * 0.25)
-    gap = abs(ml_prediction - fallback_prediction)
-
-    if gap > max_reasonable_gap:
-        blended = (0.75 * fallback_prediction) + (0.25 * ml_prediction)
+    if rgb_total == 0:
+        green_index = 0.0
+        brown_index = 0.0
     else:
-        blended = (0.55 * fallback_prediction) + (0.45 * ml_prediction)
+        green_index = mean_g / rgb_total
+        brown_index = (mean_r + mean_g) / rgb_total
 
-    if avg_ph < 6.5:
-        blended = min(blended, current_od * 1.03)
-        if co2_status in {"ON", "PULSE"}:
-            blended = min(blended, current_od * 1.01)
-
-    if nitrate < 5:
-        blended = min(blended, current_od * 1.03)
-
-    return max(blended, 0.0)
-
-
-def fallback_next_od_prediction(
-    current_od,
-    previous_od,
-    avg_ph,
-    nitrate,
-    pineapple_dose,
-    kno3_dose,
-    air_flow_rate=None,
-    co2_status="Not Recorded",
-    co2_flow_rate=None
-):
-    """
-    Biological rule-based next-day OD680 (680 nm) prediction for small datasets.
-    """
-    current_od = safe_float(current_od, 0.0)
-    previous_od = safe_float(previous_od, current_od)
-    avg_ph = safe_float(avg_ph, 7.0)
-    nitrate = safe_float(nitrate, 0.0)
-    pineapple_dose = safe_float(pineapple_dose, 0.0)
-    kno3_dose = safe_float(kno3_dose, 0.0)
-    air_flow_rate = safe_float(air_flow_rate, 0.0)
-    co2_flow_rate = safe_float(co2_flow_rate, 0.0)
-    co2_status = str(co2_status or "Not Recorded").upper()
-
-    if current_od <= 0:
-        return 0.0
-
-    if previous_od <= 0 or previous_od == current_od:
-        observed_change = current_od * 0.03
-    else:
-        observed_change = current_od - previous_od
-
-    observed_change = max(
-        min(observed_change, current_od * 0.25),
-        -current_od * 0.20
-    )
-
-    if observed_change >= 0:
-        growth_factor = 1.0
-
-        if avg_ph < 6.5:
-            growth_factor *= 0.20
-        elif avg_ph < 7.0:
-            growth_factor *= 0.40
-        elif avg_ph < 8.2:
-            growth_factor *= 0.75
-        elif 8.2 <= avg_ph <= 9.8:
-            growth_factor *= 1.08
-        elif 9.8 < avg_ph <= 10.2:
-            growth_factor *= 0.95
-        elif avg_ph > 10.2:
-            growth_factor *= 0.75
-
-        if nitrate < 5:
-            growth_factor *= 0.45
-        elif nitrate < 10:
-            growth_factor *= 0.65
-        elif 20 <= nitrate <= 100:
-            growth_factor *= 1.05
-        elif nitrate > 150:
-            growth_factor *= 0.90
-
-        if pineapple_dose > 0 and avg_ph >= 8.2:
-            growth_factor *= 1.04
-        elif pineapple_dose > 0 and avg_ph < 8.2:
-            growth_factor *= 0.85
-
-        if kno3_dose > 0 and nitrate < 70:
-            growth_factor *= 1.04
-
-        if air_flow_rate > 0:
-            growth_factor *= 1.02
-
-        if co2_status in {"ON", "PULSE"} and avg_ph < 8.2:
-            growth_factor *= 0.75
-        elif co2_status in {"ON", "PULSE"} and avg_ph > 10.2:
-            growth_factor *= 1.03
-        elif co2_flow_rate > 0 and avg_ph < 8.2:
-            growth_factor *= 0.75
-
-        adjusted_change = observed_change * growth_factor
-    else:
-        decline_factor = 1.0
-
-        if avg_ph < 7.0 or avg_ph > 10.5:
-            decline_factor *= 1.15
-        elif 8.2 <= avg_ph <= 9.8:
-            decline_factor *= 0.85
-
-        if nitrate < 10:
-            decline_factor *= 1.10
-        elif 20 <= nitrate <= 100:
-            decline_factor *= 0.90
-
-        if co2_status in {"ON", "PULSE"} and avg_ph < 8.2:
-            decline_factor *= 1.10
-
-        adjusted_change = observed_change * decline_factor
-
-    if avg_ph < 6.5:
-        adjusted_change = min(adjusted_change, current_od * 0.02)
-        if co2_status in {"ON", "PULSE"} or co2_flow_rate > 0:
-            adjusted_change = min(adjusted_change, current_od * 0.01)
-
-    predicted = current_od + adjusted_change
-    return round(max(predicted, 0.0), 4)
-
-
-def estimate_harvest_time(current_od, predicted_next_od, target_od=1.0):
-    """
-    Estimate biomass harvest readiness based on current OD680,
-    predicted next-day OD680, and target harvest OD680.
-    """
-    current_od = safe_float(current_od, 0.0)
-    predicted_next_od = safe_float(predicted_next_od, current_od)
-    target_od = safe_float(target_od, 1.0)
-
-    if target_od <= 0:
-        target_od = 1.0
-
-    readiness = min((current_od / target_od) * 100.0, 100.0)
-    readiness = round(readiness, 1)
-
-    daily_increase = predicted_next_od - current_od
-
-    if current_od >= target_od:
-        return {
-            "days_to_harvest": 0,
-            "harvest_status": "READY TO HARVEST",
-            "readiness_percent": readiness
-        }
-
-    if daily_increase <= 0:
-        return {
-            "days_to_harvest": "Unknown",
-            "harvest_status": "NOT READY - Growth slowing or plateau",
-            "readiness_percent": readiness
-        }
-
-    days = math.ceil((target_od - current_od) / daily_increase)
-
-    if readiness < 70:
-        status = "NOT READY"
-    elif 70 <= readiness < 90:
-        status = "GROWING"
-    elif 90 <= readiness < 100:
-        status = "ALMOST READY"
-    else:
-        status = "READY TO HARVEST"
+    excess_green = (2.0 * mean_g) - mean_r - mean_b
 
     return {
-        "days_to_harvest": days,
-        "harvest_status": status,
-        "readiness_percent": readiness
+        "ImageUploaded": "Yes",
+        "ImageMeanR": round(mean_r, 3),
+        "ImageMeanG": round(mean_g, 3),
+        "ImageMeanB": round(mean_b, 3),
+        "ImageBrightness": round(brightness, 3),
+        "ImageGreenIndex": round(green_index, 5),
+        "ImageExcessGreen": round(excess_green, 3),
+        "ImageBrownIndex": round(brown_index, 5)
     }
 
 
-def recommend_kno3(nitrate, volume_l):
-    nitrate = safe_float(nitrate, 0.0)
-    volume_l = safe_float(volume_l, 10.0)
-
-    if nitrate < 70:
-        kno3_ml = ((80.0 - nitrate) / 6.0) * (volume_l / 10.0)
-        return f"ADD {round(kno3_ml, 2)} ml KNO3"
-
-    if nitrate > 110:
-        return "HIGH nitrate - Skip KNO3 dosing"
-
-    return "Stable - No KNO3 needed"
+def apply_harvest_override(harvest_status, avg_ph, co2_status):
+    if harvest_status == "READY TO HARVEST":
+        return {
+            "kno3_advice": "No KNO3 addition - harvest target reached",
+            "pineapple_advice": "No pineapple addition - harvest target reached",
+            "co2_advice": recommend_co2(avg_ph, co2_status)
+        }
+    return None
 
 
-def recommend_pineapple(avg_ph, nitrate, volume_l, current_pineapple_dose):
-    avg_ph = safe_float(avg_ph, 7.0)
-    nitrate = safe_float(nitrate, 0.0)
-    volume_l = safe_float(volume_l, 10.0)
-    current_pineapple_dose = safe_float(current_pineapple_dose, 0.0)
+def get_or_create_metadata_worksheet(spreadsheet):
+    try:
+        metadata_ws = spreadsheet.worksheet(METADATA_SHEET_NAME)
+    except gspread.exceptions.WorksheetNotFound:
+        metadata_ws = spreadsheet.add_worksheet(
+            title=METADATA_SHEET_NAME,
+            rows=1000,
+            cols=len(METADATA_HEADERS)
+        )
+        metadata_ws.append_row(METADATA_HEADERS)
+        return metadata_ws, [METADATA_HEADERS]
 
-    base_dose = volume_l * 1.0
+    values = metadata_ws.get_all_values()
+    if not values:
+        metadata_ws.append_row(METADATA_HEADERS)
+        values = [METADATA_HEADERS]
+    elif values[0] != METADATA_HEADERS:
+        metadata_ws.resize(rows=max(len(values), 1000), cols=len(METADATA_HEADERS))
+        metadata_ws.update("A1", [METADATA_HEADERS])
+        values[0] = METADATA_HEADERS
 
-    if avg_ph < 8.2:
-        return "STOP pineapple - pH too acidic"
-
-    if avg_ph > 10.2:
-        suggested = round(base_dose * 0.3, 2)
-        if current_pineapple_dose >= suggested and suggested > 0:
-            return "No extra pineapple - today's dose is already sufficient"
-        return f"Reduce pineapple. Suggested: {suggested} ml"
-
-    if nitrate < 10:
-        suggested = round(base_dose * 0.5, 2)
-        if current_pineapple_dose >= suggested and suggested > 0:
-            return "No extra pineapple - today's dose is already sufficient"
-        return f"Low nitrate. Suggested pineapple: {suggested} ml"
-
-    if 8.2 <= avg_ph <= 9.5:
-        suggested = round(base_dose, 2)
-        if current_pineapple_dose >= suggested and suggested > 0:
-            return "No extra pineapple - today's dose is already sufficient"
-        return f"Suggested pineapple: {suggested} ml"
-
-    if 9.5 < avg_ph <= 10.2:
-        suggested = round(base_dose * 0.7, 2)
-        if current_pineapple_dose >= suggested and suggested > 0:
-            return "No extra pineapple - today's dose is already sufficient"
-        return f"Suggested pineapple: {suggested} ml"
-
-    return f"Suggested pineapple: {round(base_dose, 2)} ml"
+    return metadata_ws, values
 
 
-def recommend_co2(avg_ph, current_co2_status="Not Recorded"):
-    avg_ph = safe_float(avg_ph, 7.0)
-    current_co2_status = str(current_co2_status or "Not Recorded").upper()
-
-    if avg_ph < 6.5:
-        return "CO2 OFF - Critical acidic pH"
-    if 6.5 <= avg_ph < 7.0:
-        return "CO2 OFF - Acidic pH"
-    if 7.0 <= avg_ph < 8.2:
-        return "CO2 OFF - pH still low"
-    if 8.2 <= avg_ph <= 10.2:
-        if current_co2_status in {"ON", "PULSE"}:
-            return "CO2 pulse only if needed - pH acceptable"
-        return "CO2 normal / pulse only if needed"
-    if 10.2 < avg_ph <= 10.8:
-        return "CO2 ON - Controlled pulse to reduce high pH"
-
-    return "CO2 ON - Very high pH, monitor closely"
+def get_container_start_date(spreadsheet, container):
+    _, values = get_or_create_metadata_worksheet(spreadsheet)
+    for row in values[1:]:
+        if len(row) >= 2 and row[0] == container and row[1]:
+            return row[1]
+    return ""
 
 
-def classify_culture_health(avg_ph, nitrate, avg_od, predicted_next_od):
-    avg_ph = safe_float(avg_ph, 7.0)
-    nitrate = safe_float(nitrate, 0.0)
-    avg_od = safe_float(avg_od, 0.0)
-    predicted_next_od = safe_float(predicted_next_od, avg_od)
+def save_container_start_date(spreadsheet, container, culture_start_date):
+    metadata_ws, values = get_or_create_metadata_worksheet(spreadsheet)
+    for idx, row in enumerate(values[1:], start=2):
+        if len(row) >= 1 and row[0] == container:
+            metadata_ws.update(f"B{idx}", [[culture_start_date]])
+            return
+    metadata_ws.append_row([container, culture_start_date])
 
-    if avg_ph < 6.5:
-        return "CRITICAL - Strongly acidic culture"
-    if 6.5 <= avg_ph < 7.0:
-        return "CRITICAL - Acidic culture"
-    if 7.0 <= avg_ph < 8.2:
-        return "WARNING - Low pH, avoid pineapple and CO2"
-    if avg_ph > 10.5:
-        return "WARNING - Very high pH"
-    if nitrate < 10:
-        return "WARNING - Nitrate depleted"
-    if predicted_next_od < avg_od:
-        return "WARNING - OD680 may decline"
 
-    return "Healthy / Growing"
+def calculate_culture_day(culture_start_date, data_collection_date):
+    start_dt = datetime.strptime(culture_start_date, "%Y-%m-%d").date()
+    collection_dt = datetime.strptime(data_collection_date, "%Y-%m-%d").date()
+
+    if collection_dt < start_dt:
+        raise ValueError("Data collection date cannot be earlier than the culture start date.")
+
+    return (collection_dt - start_dt).days + 1
+
+
+@app.errorhandler(413)
+def file_too_large(_error):
+    return jsonify({
+        "status": "error",
+        "message": "Uploaded image exceeds the 8 MB size limit."
+    }), 413
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/containers", methods=["GET"])
+def containers():
+    try:
+        spreadsheet = get_spreadsheet()
+        worksheets = spreadsheet.worksheets()
+
+        ai_tabs = [ws.title for ws in worksheets if ws.title.endswith("_AI")]
+        names = ai_tabs if ai_tabs else [
+            ws.title for ws in worksheets if ws.title != METADATA_SHEET_NAME
+        ]
+
+        return jsonify({
+            "status": "success",
+            "containers": names
+        })
+    except Exception as e:
+        return jsonify({
+            "status": "error",
+            "message": str(e)
+        }), 500
+
+
+@app.route("/create_container
