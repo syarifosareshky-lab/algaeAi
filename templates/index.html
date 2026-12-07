@@ -3,65 +3,49 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Desmodesmus maximus — Prescriptive Biomass AI (OD680)</title>
+<title>Smart Culture AI — Universal Microalgae Growth Optimizer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <style>
   :root{
-    --canvas: #FFFFFF;
-    --dot: #E2E6DC;
-    --card: #FFFFFF;
-    --border: #E5E8DF;
-    --text: #12170F;
-    --text-dim: #5F6A5E;
-    --text-faint: #94A095;
-    --pink: #E63A8C;
-    --pink-dim: #FBE1EC;
-    --yellow: #F5E67A;
-    --green: #1F9254;
-    --green-dim: #DFF3E6;
-    --amber: #D6982E;
-    --blue: #2563EB;
-    --ink: #12170F;
-    --font-brand: 'Fraunces', serif;
-    --font-display: 'Space Grotesk', sans-serif;
-    --font-body: 'IBM Plex Sans', sans-serif;
-    --font-mono: 'IBM Plex Mono', monospace;
-    --radius-lg: 18px;
-    --radius-md: 12px;
+    --dot: #E2E6DC; --border: #E5E8DF; --text: #12170F; --text-dim: #5F6A5E; --text-faint: #94A095;
+    --pink: #E63A8C; --pink-dim: #FBE1EC; --yellow: #F5E67A;
+    --green: #1F9254; --green-dim: #DFF3E6; --amber: #D6982E; --blue: #2563EB; --ink: #12170F;
+    --font-brand: 'Fraunces', serif; --font-display: 'Space Grotesk', sans-serif;
+    --font-body: 'IBM Plex Sans', sans-serif; --font-mono: 'IBM Plex Mono', monospace;
+    --radius-lg: 18px; --radius-md: 12px;
     --shadow: 0 24px 60px rgba(18,23,15,0.08), 0 2px 8px rgba(18,23,15,0.04);
   }
   *{ box-sizing: border-box; }
-  body{ margin:0; color: var(--text); font-family: var(--font-body); background: #fff; -webkit-font-smoothing: antialiased; }
+  html{ scroll-behavior: smooth; }
+  body{ margin:0; color: var(--text); font-family: var(--font-body); background: #fff; -webkit-font-smoothing: antialiased; padding-bottom: 84px; }
 
   .topbar{
     position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,0.92); backdrop-filter: blur(10px);
     display:flex; align-items:center; justify-content:space-between;
-    padding: 14px 28px; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 14px;
+    padding: 14px 28px; border-bottom: 1px solid var(--border); flex-wrap: wrap; gap: 12px;
   }
-  .brand{ font-family: var(--font-brand); font-weight:600; font-size:22px; display:flex; align-items:center; gap:8px; }
-  .crumb{ display:flex; align-items:center; gap:8px; font-size:14px; color: var(--text-dim); }
+  .brand{ font-family: var(--font-brand); font-weight:600; font-size:21px; display:flex; align-items:center; gap:8px; }
+  .crumb{ display:flex; align-items:center; gap:8px; font-size:13.5px; color: var(--text-dim); flex-wrap:wrap; }
   .crumb b{ color: var(--text); font-weight:600; }
   .crumb .sep{ color: var(--text-faint); }
   .draft-pill{ font-size:11px; font-weight:600; color: var(--green); background: var(--green-dim); padding: 3px 10px; border-radius:100px; }
-  .topbar-right{ display:flex; align-items:center; gap: 10px; }
+  .strain-pill{ font-size:11px; font-weight:600; color: var(--pink); background: var(--pink-dim); padding: 3px 10px; border-radius:100px; }
+  .topbar-right{ display:flex; align-items:center; gap: 8px; }
   .zoom-pill{ font-family: var(--font-mono); font-size:12px; color: var(--text-dim); border:1px solid var(--border); border-radius:100px; padding:7px 12px; background:#fff; }
-  .btn-ghost{ font-size:13px; font-weight:500; color: var(--text); background: #fff; border: 1px solid var(--border); border-radius: 100px; padding: 8px 16px; cursor: pointer; }
+  .btn-ghost{ font-size:13px; font-weight:500; color: var(--text); background: #fff; border: 1px solid var(--border); border-radius: 100px; padding: 8px 15px; cursor: pointer; }
   .btn-ghost:hover{ border-color: var(--ink); }
-  .btn-solid-dark{ display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color: #fff; background: var(--ink); border: none; border-radius: 100px; padding: 9px 18px; cursor: pointer; }
+  .btn-solid-dark{ display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color: #fff; background: var(--ink); border: none; border-radius: 100px; padding: 9px 16px; cursor: pointer; }
   .btn-solid-dark:hover{ opacity: .88; }
 
   .canvas-wrap{
     position: relative;
     background-image: radial-gradient(circle, var(--dot) 1.4px, transparent 1.4px);
-    background-size: 26px 26px;
-    min-height: 820px;
-    padding: 0 24px 32px;
-    overflow-x: hidden;
+    background-size: 26px 26px; min-height: 860px; padding: 0 24px 32px; overflow-x: hidden;
   }
-  .canvas-toolbar{ position:absolute; top: 28px; left: 24px; z-index: 5; display:flex; flex-direction: column; gap: 10px; }
+  .canvas-toolbar{ position:absolute; top: 28px; left: 24px; z-index: 5; }
   .toolbar-group{ background:#fff; border:1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 6px; display:flex; flex-direction:column; gap:4px; }
   .toolbar-group button{ width:34px; height:34px; border:none; background:transparent; border-radius:8px; cursor:pointer; display:flex; align-items:center; justify-content:center; color: var(--text-dim); }
   .toolbar-group button:hover{ background: #F5F6F2; color: var(--text); }
@@ -84,48 +68,48 @@
   .node-pill.pending{ background: var(--text-faint); }
   .node-pill.warn{ background: var(--pink); }
 
-  #nodeA{ top: 185px; left: 3.5%; }
-  #nodeB{ top: 125px; right: 3.5%; }
-  #nodePill{ top: 315px; right: 3%; }
-  #nodeD{ bottom: 115px; right: 4.5%; }
-  .dot-node{ position:absolute; top: 410px; right: 21%; width: 46px; height:46px; border-radius:50%; background:#fff; border: 2px solid var(--yellow); box-shadow: var(--shadow); display:flex; align-items:center; justify-content:center; z-index:3; }
+  #nodeA{ top: 185px; left: 3%; }
+  #nodeB{ top: 125px; right: 3%; }
+  #nodePill{ top: 315px; right: 2.5%; }
+  #nodeD{ bottom: 115px; right: 4%; }
+  .dot-node{ position:absolute; top: 410px; right: 20%; width: 46px; height:46px; border-radius:50%; background:#fff; border: 2px solid var(--yellow); box-shadow: var(--shadow); display:flex; align-items:center; justify-content:center; z-index:3; }
 
-  @media (max-width: 1180px){
+  @media (max-width: 1220px){
     #nodeA, #nodeB, #nodePill, #nodeD, .dot-node, .connector-svg, .canvas-toolbar{ display:none; }
     .canvas-wrap{ min-height:auto; padding: 20px 16px; }
   }
 
   .modal{
-    position: relative; z-index: 4; max-width: 650px; margin: 42px auto 24px;
+    position: relative; z-index: 4; max-width: 670px; margin: 36px auto 24px;
     background:#fff; border:1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow);
     transition: transform 0.15s ease;
   }
-  .modal-head{ display:flex; align-items:center; justify-content:space-between; padding: 16px 22px; border-bottom:1px solid var(--border); }
+  .modal-head{ display:flex; align-items:center; justify-content:space-between; padding: 15px 22px; border-bottom:1px solid var(--border); }
   .modal-head-left{ display:flex; align-items:center; gap:8px; font-family: var(--font-display); font-weight:600; font-size:15px; }
   .beta-pill{ font-size:11px; font-weight:600; color: var(--pink); background: var(--pink-dim); border-radius:100px; padding:3px 9px; }
   .help-link{ font-size:12px; font-weight:600; color: var(--text-dim); background:#F5F6F2; border:1px solid var(--border); border-radius:100px; padding:4px 11px; cursor:pointer; }
   .help-link:hover{ color: var(--ink); border-color: var(--ink); }
 
-  .modal-body{ padding: 24px 28px 28px; text-align:center; }
+  .modal-body{ padding: 22px 26px 26px; text-align:center; }
   .avatar-ring{
-    width: 58px; height:58px; border-radius:50%; margin: 0 auto 14px;
+    width: 56px; height:56px; border-radius:50%; margin: 0 auto 12px;
     background: radial-gradient(circle at 35% 30%, #F694C6, var(--pink));
     display:flex; align-items:center; justify-content:center; box-shadow: 0 0 0 5px var(--pink-dim);
   }
-  .modal-title{ font-family: var(--font-display); font-weight:700; font-size: 25px; margin: 0 0 6px; }
-  .modal-sub{ font-size: 14px; color: var(--text-dim); margin: 0 0 16px; }
+  .modal-title{ font-family: var(--font-display); font-weight:700; font-size: 24px; margin: 0 0 6px; }
+  .modal-sub{ font-size: 13.5px; color: var(--text-dim); margin: 0 0 16px; }
 
-  .guide-steps{ display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom: 18px; text-align:left; }
+  .guide-steps{ display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom: 16px; text-align:left; }
   @media (max-width: 600px){ .guide-steps{ grid-template-columns: 1fr; } }
   .guide-step{ background: #F8F9F6; border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; font-size: 12px; color: var(--text-dim); line-height: 1.35; }
   .guide-step b{ display:block; color: var(--text); font-family: var(--font-display); font-size:12px; margin-bottom:2px; }
   .guide-step .num{ color: var(--pink); font-family: var(--font-mono); font-weight:600; }
 
-  .chip-row{ display:flex; flex-wrap:wrap; justify-content:center; gap: 8px; margin-bottom: 18px; }
+  .chip-row{ display:flex; flex-wrap:wrap; justify-content:center; gap: 7px; margin-bottom: 16px; }
   .chip{
-    font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); background: #F5F6F2;
-    border: 1px solid var(--border); border-radius: 100px; padding: 6px 13px; display:flex; align-items:center; gap:6px;
-    cursor: pointer; user-select: none;
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--text-dim); background: #F5F6F2;
+    border: 1px solid var(--border); border-radius: 100px; padding: 6px 12px; display:flex; align-items:center; gap:5px;
+    cursor: pointer; user-select: none; transition: .15s;
   }
   .chip.core{ cursor: default; background: var(--green-dim); color: var(--green); border-color: rgba(31,146,84,0.25); font-weight:500; }
   .chip.toggle:hover{ border-color: var(--pink); color: var(--text); }
@@ -133,7 +117,7 @@
 
   .input-box{ text-align:left; border: 1.5px solid var(--pink); border-radius: 14px; padding: 18px; background:#fff; }
   .section-tag{ font-family: var(--font-mono); font-size:10px; font-weight:600; letter-spacing:0.07em; text-transform:uppercase; color: var(--pink); margin: 4px 0 10px; display:flex; align-items:center; justify-content:space-between; }
-  .field-grid{ display:grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .field-grid{ display:grid; grid-template-columns: 1fr 1fr; gap: 11px; margin-bottom: 11px; }
   .field-grid.three{ grid-template-columns: 1fr 1fr 1fr; }
   .field-grid.full{ grid-template-columns: 1fr; }
   @media (max-width: 560px){ .field-grid, .field-grid.three{ grid-template-columns: 1fr; } }
@@ -158,7 +142,7 @@
   input.form-control:focus, select.form-control:focus, textarea.form-control:focus{ outline:none; background:#fff; border-color: var(--pink); box-shadow: 0 0 0 3px var(--pink-dim); }
   input.form-control[readonly]{ background: #F1F3EE; color: var(--text-dim); }
 
-  .mean-line{ font-family: var(--font-mono); font-size:11px; color: var(--text-faint); margin: -6px 0 12px 2px; display:flex; justify-content:space-between; }
+  .mean-line{ font-family: var(--font-mono); font-size:11px; color: var(--text-faint); margin: -5px 0 11px 2px; display:flex; justify-content:space-between; }
   .mean-line.on{ color: var(--green); font-weight:500; }
 
   .optional-panel{ display:none; border-top: 1px dashed var(--border); padding-top: 12px; margin-top: 6px; }
@@ -173,16 +157,16 @@
   .submit-pill:hover{ filter: brightness(1.2); }
   .submit-pill:disabled{ opacity:.55; cursor:progress; }
 
-  .suggest-row{ margin-top: 14px; display:flex; flex-direction:column; gap:8px; }
-  .suggest-btn{ display:flex; align-items:center; gap:8px; text-align:left; font-size: 13px; color: var(--text-dim); background:#fff; border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px; cursor:pointer; }
+  .suggest-row{ margin-top: 12px; display:flex; flex-direction:column; gap:7px; }
+  .suggest-btn{ display:flex; align-items:center; gap:8px; text-align:left; font-size: 13px; color: var(--text-dim); background:#fff; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; cursor:pointer; }
   .suggest-btn:hover{ border-color: var(--pink); color: var(--text); }
 
-  .banner{ display:none; align-items:flex-start; gap:10px; border-radius: var(--radius-md); padding: 12px 16px; margin: 0 auto 18px; max-width: 650px; font-family: var(--font-mono); font-size: 12.5px; line-height:1.5; }
+  .banner{ display:none; align-items:flex-start; gap:10px; border-radius: var(--radius-md); padding: 12px 16px; margin: 0 auto 18px; max-width: 670px; font-family: var(--font-mono); font-size: 12.5px; line-height:1.5; }
   .banner.error{ background: var(--pink-dim); border: 1px solid #F4B7D3; color:#A32664; }
   .banner.success{ background: var(--green-dim); border: 1px solid #B6E3C6; color:#146338; }
   .banner .code{ font-weight:700; }
 
-  .results-strip{ max-width: 1140px; margin: 0 auto; padding: 10px 24px 70px; }
+  .results-strip{ max-width: 1140px; margin: 0 auto; padding: 10px 24px 40px; }
   .results-strip[hidden]{ display:none; }
 
   .ai-meta-bar{
@@ -205,7 +189,7 @@
   @media (max-width: 900px){ .strip-grid{ grid-template-columns: repeat(2, 1fr); } }
   @media (max-width: 540px){ .strip-grid{ grid-template-columns: 1fr; } }
   .strip-card{ background:#fff; border:1px solid var(--border); border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow); border-left: 4px solid var(--border); }
-  .strip-card.pineapple{ border-left-color: var(--amber); }
+  .strip-card.supplement{ border-left-color: var(--amber); }
   .strip-card.kno3{ border-left-color: var(--green); }
   .strip-card.co2{ border-left-color: var(--blue); }
   .strip-card.health{ border-left-color: var(--pink); }
@@ -228,6 +212,24 @@
   table.history-table th{ font-family: var(--font-mono); font-size:10px; text-transform:uppercase; letter-spacing:0.06em; color: var(--text-faint); padding:10px 12px; border-bottom:1px solid var(--border); }
   table.history-table td{ padding:10px 12px; border-bottom:1px solid #F1F3EE; font-family: var(--font-mono); font-size:12px; }
 
+  /* Floating Quick-Navigation Dock */
+  .floating-dock{
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 40;
+    display: flex; align-items: center; gap: 6px; padding: 7px 10px;
+    background: rgba(18, 23, 15, 0.92); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 100px;
+    box-shadow: 0 18px 40px rgba(18,23,15,0.28); max-width: 94vw; overflow-x: auto;
+  }
+  .dock-btn{
+    display: flex; align-items: center; gap: 6px; white-space: nowrap;
+    background: transparent; border: none; color: #D7DDD6; cursor: pointer;
+    font-family: var(--font-display); font-size: 12px; font-weight: 600;
+    padding: 8px 13px; border-radius: 100px; transition: .15s;
+  }
+  .dock-btn:hover, .dock-btn.active{ background: rgba(255,255,255,0.14); color: #fff; }
+  .dock-btn.accent{ background: var(--pink); color: #fff; }
+  .dock-btn.accent:hover{ filter: brightness(1.1); }
+
   .guide-overlay{ display:none; position:fixed; inset:0; background: rgba(18,23,15,0.45); z-index: 50; align-items:center; justify-content:center; padding: 20px; }
   .guide-overlay.open{ display:flex; }
   .guide-dialog{ background:#fff; border-radius: var(--radius-lg); max-width: 600px; width:100%; max-height: 88vh; overflow-y:auto; padding: 26px 28px; box-shadow: var(--shadow); border:1px solid var(--border); }
@@ -242,10 +244,12 @@
   <div class="topbar">
     <div class="brand">
       <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M10 17c-3.5-1.2-5-4.2-5-7.5 3.2 0 5.6 1.6 5.6 4.8 0-3.2 2.4-4.8 5.6-4.8 0 3.3-1.5 6.3-5 7.5-.2-1.5-.4-3-.6-4.5-.2 1.5-.4 3-.6 4.5z" fill="#1F9254"/></svg>
-      Algae AI
+      Smart Culture AI
     </div>
     <div class="crumb">
-      <b>OD680 Prescriptive Console</b><span class="sep">/</span><span id="crumbContainer">select reactor</span><span class="draft-pill" id="dayBadge">Day —</span>
+      <b>Universal Console</b><span class="sep">/</span><span id="crumbContainer">select reactor</span>
+      <span class="strain-pill" id="strainBadge">Desmodesmus maximus</span>
+      <span class="draft-pill" id="dayBadge">Day —</span>
     </div>
     <div class="topbar-right">
       <span class="zoom-pill" id="zoomLabel">100%</span>
@@ -253,11 +257,11 @@
         <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M6.5 8.5V2M6.5 2L4 4.5M6.5 2L9 4.5" stroke="white" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 8.5v2a1 1 0 001 1h7a1 1 0 001-1v-2" stroke="white" stroke-width="1.3" stroke-linecap="round"/></svg>
         Export CSV
       </button>
-      <button type="button" class="btn-ghost" id="openHelpBtn">How to use AI</button>
+      <button type="button" class="btn-ghost" id="openHelpBtn">Guide</button>
     </div>
   </div>
 
-  <div class="canvas-wrap">
+  <div class="canvas-wrap" id="logSection">
     <div class="canvas-toolbar">
       <div class="toolbar-group">
         <button type="button" id="zoomResetBtn" aria-label="Reset zoom" title="Reset Zoom"><svg width="15" height="15" viewBox="0 0 15 15" fill="none"><path d="M1 5V1h4M14 5V1h-4M1 10v4h4M14 10v4h-4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
@@ -266,7 +270,7 @@
       </div>
     </div>
 
-    <svg class="connector-svg" viewBox="0 0 1400 820" preserveAspectRatio="none">
+    <svg class="connector-svg" viewBox="0 0 1400 860" preserveAspectRatio="none">
       <path d="M 260 225 C 400 225, 420 300, 490 340" stroke="#E63A8C" stroke-width="1.5" fill="none" opacity="0.5"/>
       <path d="M 1120 170 C 950 195, 900 260, 830 330" stroke="#C7CBC2" stroke-width="1.5" fill="none" opacity="0.6"/>
       <path d="M 1030 355 C 1000 400, 1010 440, 1080 470" stroke="#C7CBC2" stroke-width="1.5" fill="none" opacity="0.6"/>
@@ -278,7 +282,7 @@
       <div>
         <span class="node-tag">Live Triplicate</span>
         <div class="node-title" id="nodeATitle">OD680: — | pH: —</div>
-        <div class="node-meta">Auto-averages 3 readings</div>
+        <div class="node-meta" id="nodeAMeta">Auto-averages 3 readings</div>
       </div>
     </div>
 
@@ -296,8 +300,8 @@
       <div class="avatar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2c2 3 4 5.5 4 8a4 4 0 01-8 0c0-2.5 2-5 4-8z" stroke="#D6982E" stroke-width="1.3" stroke-linejoin="round"/></svg></div>
       <div>
         <span class="node-sub" style="margin-bottom:2px;">Prescriptive Dose</span>
-        <div class="node-title" id="nodeDTitle">Pineapple + KNO3 + CO₂</div>
-        <div class="node-meta" id="nodeDMeta">In-silico AI optimization</div>
+        <div class="node-title" id="nodeDTitle">Autotrophic + Carbon AI</div>
+        <div class="node-meta" id="nodeDMeta">Species-guarded optimization</div>
       </div>
     </div>
 
@@ -307,7 +311,7 @@
       <div class="modal-head">
         <div class="modal-head-left">
           <svg width="15" height="15" viewBox="0 0 15 15" fill="none"><path d="M7.5 1l1.2 4.3L13 6.5l-4.3 1.2L7.5 12l-1.2-4.3L2 6.5l4.3-1.2L7.5 1z" fill="#E63A8C"/></svg>
-          Desmodesmus Biomass AI <span class="beta-pill">OD680</span>
+          Smart Culture AI <span class="beta-pill">Multi-Strain</span>
         </div>
         <button type="button" class="help-link" id="modalHelpBtn">? Quick Guide</button>
       </div>
@@ -317,17 +321,17 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 20c-5-1.7-8-6-8-11 4.5 0 8 2 8 6.5 0-4.5 3.5-6.5 8-6.5 0 5-3 9.3-8 11z" fill="white"/></svg>
         </div>
         <h1 class="modal-title">Log a cultivation reading</h1>
-        <p class="modal-sub">Multi-model AI tournament, DCW g/L calibration, 14-day rollout & prescriptive dosing.</p>
+        <p class="modal-sub">Works for any microalgae strain worldwide. Standard autotrophic by default — toggle optional add-ons below.</p>
 
         <div class="guide-steps">
-          <div class="guide-step"><b><span class="num">01</span> Pick Reactor</b>Select or create a container; Day # calculates automatically.</div>
-          <div class="guide-step"><b><span class="num">02</span> Log Triplicates</b>Enter 3× pH, 3× OD680 (680 nm), nitrate, and today's doses.</div>
-          <div class="guide-step"><b><span class="num">03</span> Run AI Optimizer</b>Get 14-day curve, DCW g/L, and optimal Pineapple + KNO3 doses.</div>
+          <div class="guide-step"><b><span class="num">01</span> Pick Reactor & Strain</b>Choose any species; pH guardrails adapt automatically.</div>
+          <div class="guide-step"><b><span class="num">02</span> Log Triplicates</b>Enter 3× OD680, 3× pH, nitrate, and optional fruit/carbon.</div>
+          <div class="guide-step"><b><span class="num">03</span> Auto-Reset & Forecast</b>Saves, runs 4-model AI, and clears inputs for the next sample.</div>
         </div>
 
         <div class="chip-row">
-          <span class="chip core">✓ OD680 (680 nm)</span>
-          <span class="chip core">✓ pH & Nitrate</span>
+          <span class="chip core">✓ OD680 & pH</span>
+          <span class="chip toggle" id="supplementChip" data-target="supplementChannel">+ Fruit / Organic Carbon</span>
           <span class="chip toggle" data-target="gasChannel">+ CO₂ & Airflow</span>
           <span class="chip toggle" data-target="imageChannel">+ Photo AI</span>
           <span class="chip toggle" data-target="harvestChannel">+ Harvest & Notes</span>
@@ -337,7 +341,7 @@
           <div class="input-box">
 
             <div class="section-tag">
-              <span>Step 1 · Reactor & Date</span>
+              <span>Step 1 · Reactor, Strain & Guardrails</span>
               <span id="autoCultureDayPreview" style="color:var(--green);">Select container</span>
             </div>
 
@@ -353,18 +357,74 @@
               </div>
             </div>
 
+            <!-- Inline Create New Container Drawer -->
             <div class="new-container-drawer" id="newContainerDrawer">
               <div class="field-grid" style="margin-bottom:8px;">
                 <div>
                   <label class="field-label">New Container ID</label>
-                  <input type="text" id="newContainerName" class="form-control" placeholder="e.g. PBR_1 or OPEN_1">
+                  <input type="text" id="newContainerName" class="form-control" placeholder="e.g. CHLORELLA_1">
                 </div>
                 <div>
                   <label class="field-label">Day 1 Start Date</label>
                   <input type="date" id="newCultureStartDate" class="form-control">
                 </div>
               </div>
-              <button type="button" class="mini-btn primary" style="width:100%; height:34px;" id="createContainerBtn">Create Container & Save Day 1 Date</button>
+              <div class="field-grid three" style="margin-bottom:8px;">
+                <div>
+                  <label class="field-label">Species / Strain</label>
+                  <select id="newContainerStrain" class="form-control">
+                    <option value="Desmodesmus maximus">Desmodesmus maximus</option>
+                    <option value="Chlorella vulgaris">Chlorella vulgaris</option>
+                    <option value="Spirulina platensis">Spirulina platensis</option>
+                    <option value="Nannochloropsis oculata">Nannochloropsis oculata</option>
+                    <option value="Haematococcus pluvialis">Haematococcus pluvialis</option>
+                    <option value="Dunaliella salina">Dunaliella salina</option>
+                    <option value="Scenedesmus obliquus">Scenedesmus obliquus</option>
+                    <option value="Custom Strain">Custom Strain</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">Target pH Min</label>
+                  <input type="number" step="0.1" id="newContainerPhMin" class="form-control" value="8.2">
+                </div>
+                <div>
+                  <label class="field-label">Target pH Max</label>
+                  <input type="number" step="0.1" id="newContainerPhMax" class="form-control" value="9.8">
+                </div>
+              </div>
+              <button type="button" class="mini-btn primary" style="width:100%; height:34px;" id="createContainerBtn">Create Container & Save Strain Config</button>
+            </div>
+
+            <!-- Active Strain & Dynamic pH Guardrails -->
+            <div class="field-grid three">
+              <div>
+                <label class="field-label">Microalgae Strain</label>
+                <select name="strain" id="strainSelect" class="form-control" required>
+                  <option value="Desmodesmus maximus">Desmodesmus maximus</option>
+                  <option value="Chlorella vulgaris">Chlorella vulgaris</option>
+                  <option value="Spirulina platensis">Spirulina platensis</option>
+                  <option value="Nannochloropsis oculata">Nannochloropsis oculata</option>
+                  <option value="Haematococcus pluvialis">Haematococcus pluvialis</option>
+                  <option value="Dunaliella salina">Dunaliella salina</option>
+                  <option value="Scenedesmus obliquus">Scenedesmus obliquus</option>
+                  <option value="Custom Strain">Custom Strain</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">Optimal pH Min</label>
+                <input type="number" step="0.1" name="optimal_ph_min" id="phMinInput" class="form-control" value="8.2" required>
+              </div>
+              <div>
+                <label class="field-label">Optimal pH Max</label>
+                <input type="number" step="0.1" name="optimal_ph_max" id="phMaxInput" class="form-control" value="9.8" required>
+              </div>
+            </div>
+
+            <div class="field-grid full" id="customStrainBox" style="display:none;">
+              <div>
+                <label class="field-label">Custom Strain Name</label>
+                <input type="text" name="custom_strain" id="customStrainInput" class="form-control" placeholder="e.g. Tetraselmis suecica">
+              </div>
             </div>
 
             <div class="field-grid">
@@ -384,6 +444,7 @@
                 <select name="system_type" class="form-control" required>
                   <option value="Photobioreactor">Photobioreactor</option>
                   <option value="Open Pond">Open Pond</option>
+                  <option value="Flask / Lab Bench">Flask / Lab Bench</option>
                 </select>
               </div>
               <div>
@@ -393,20 +454,18 @@
                   <option value="10L PBR">10L PBR</option>
                   <option value="5L PBR">5L PBR</option>
                   <option value="15L Open Pond">15L Open Pond</option>
-                  <option value="10L Open Pond">10L Open Pond</option>
+                  <option value="1L Flask">1L Flask</option>
                   <option value="Other">Other</option>
                 </select>
               </div>
               <div>
-                <label class="field-label">Condition</label>
-                <select name="culture_condition" class="form-control" required>
+                <label class="field-label">Culture Mode</label>
+                <select name="culture_condition" id="cultureConditionSelect" class="form-control" required>
+                  <option value="Autotrophic Standard">Autotrophic Standard</option>
+                  <option value="Mixotrophic (Fruit/Organic)">Mixotrophic (Fruit/Organic)</option>
                   <option value="Control">Control</option>
-                  <option value="Low Pineapple">Low Pineapple</option>
-                  <option value="Medium Pineapple">Medium Pineapple</option>
-                  <option value="High Pineapple">High Pineapple</option>
                   <option value="AI Recommended">AI Recommended</option>
-                  <option value="With Pineapple">With Pineapple</option>
-                  <option value="Without Pineapple">Without Pineapple</option>
+                  <option value="High Light / Stress">High Light / Stress</option>
                 </select>
               </div>
             </div>
@@ -451,10 +510,10 @@
             </div>
 
             <div class="section-tag" style="margin-top:14px;">
-              <span>Step 2 · Triplicate Readings & Nutrients</span>
+              <span>Step 2 · Triplicate Readings & Nitrogen</span>
             </div>
 
-            <label class="field-label">OD680 Triplicate (680 nm) <span class="hint">Primary biomass optical density</span></label>
+            <label class="field-label">OD680 Triplicate (680 nm) <span class="hint">Auto-clears after save</span></label>
             <div class="triplicate" style="margin-bottom:2px;">
               <input type="number" step="0.0001" name="od1" class="form-control od-in" placeholder="OD680 #1" required>
               <input type="number" step="0.0001" name="od2" class="form-control od-in" placeholder="OD680 #2" required>
@@ -462,39 +521,62 @@
             </div>
             <div class="mean-line" id="odAvg"><span>mean OD680: —</span><span>Previous OD auto-loaded from sheet</span></div>
 
-            <label class="field-label">pH Triplicate <span class="hint">Controls pineapple & CO₂ safety guardrails</span></label>
+            <label class="field-label">pH Triplicate <span class="hint" id="phRangeHint">Strain target: 8.2 – 9.8</span></label>
             <div class="triplicate" style="margin-bottom:2px;">
               <input type="number" step="0.01" name="ph1" class="form-control ph-in" placeholder="pH #1" required>
               <input type="number" step="0.01" name="ph2" class="form-control ph-in" placeholder="pH #2" required>
               <input type="number" step="0.01" name="ph3" class="form-control ph-in" placeholder="pH #3" required>
             </div>
-            <div class="mean-line" id="phAvg"><span>mean pH: —</span><span>Optimal range: 8.2 – 9.8</span></div>
+            <div class="mean-line" id="phAvg"><span>mean pH: —</span><span id="phGuardLabel">Guardrail active</span></div>
 
-            <div class="field-grid">
+            <div class="field-grid three">
               <div>
-                <label class="field-label">Nitrate (ppm) <span class="hint">Leave blank if unmeasured</span></label>
-                <input type="number" step="0.01" name="nitrate" id="nitrateInput" class="form-control" placeholder="e.g. 75 (or blank)">
+                <label class="field-label">Nitrate (ppm)</label>
+                <input type="number" step="0.01" name="nitrate" id="nitrateInput" class="form-control" placeholder="e.g. 75">
               </div>
               <div>
-                <label class="field-label">Nitrate Test Status</label>
+                <label class="field-label">Nitrate Status</label>
                 <select name="nitrate_status" id="nitrateStatusSelect" class="form-control">
                   <option value="Measured">Measured</option>
                   <option value="Not Measured">Not Measured</option>
                 </select>
               </div>
-            </div>
-
-            <div class="field-grid">
               <div>
-                <label class="field-label">Pineapple Dose Given Today (mL)</label>
-                <input type="number" step="0.01" name="pineapple_dose" class="form-control" value="0" required>
-              </div>
-              <div>
-                <label class="field-label">KNO3 Dose Given Today (mL)</label>
-                <input type="number" step="0.01" name="kno3_dose" class="form-control" value="0" required>
+                <label class="field-label">KNO3 Dose Today (mL)</label>
+                <input type="number" step="0.01" name="kno3_dose" id="kno3DoseInput" class="form-control" value="0" required>
               </div>
             </div>
 
+            <!-- Modular Optional Channel 1: Fruit / Organic Carbon Supplement -->
+            <div class="optional-panel" id="supplementChannel">
+              <div class="section-tag"><span>Optional Add-On · Fruit / Organic Carbon Supplement</span></div>
+              <div class="field-grid">
+                <div>
+                  <label class="field-label">Supplement Source</label>
+                  <select name="supplement_type" id="supplementTypeSelect" class="form-control">
+                    <option value="None">None (Autotrophic)</option>
+                    <option value="Pineapple Waste">Pineapple Waste</option>
+                    <option value="Molasses">Molasses</option>
+                    <option value="Glucose">Glucose</option>
+                    <option value="Sodium Acetate">Sodium Acetate</option>
+                    <option value="Banana Peel Extract">Banana Peel Extract</option>
+                    <option value="Other">Other Fruit / Organic</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">Dose Given Today (mL)</label>
+                  <input type="number" step="0.01" name="supplement_dose" id="supplementDoseInput" class="form-control" value="0">
+                </div>
+              </div>
+              <div class="field-grid full" id="customSupplementBox" style="display:none;">
+                <div>
+                  <label class="field-label">Custom Fruit / Carbon Name</label>
+                  <input type="text" name="custom_supplement_type" id="customSupplementInput" class="form-control" placeholder="e.g. Orange Peel Extract">
+                </div>
+              </div>
+            </div>
+
+            <!-- Optional Channel 2: CO2 & Airflow -->
             <div class="optional-panel" id="gasChannel">
               <div class="section-tag"><span>Optional Channel · Aeration & CO₂</span></div>
               <div class="field-grid">
@@ -524,21 +606,23 @@
               </div>
             </div>
 
+            <!-- Optional Channel 3: Photo Vision AI -->
             <div class="optional-panel" id="imageChannel">
               <div class="section-tag"><span>Optional Channel · Computer Vision Pigment AI</span></div>
               <div class="field-grid full">
                 <div>
                   <label class="field-label">Culture Photo (PNG/JPG) <span class="hint">Extracts Green Index & Brightness</span></label>
-                  <input type="file" name="culture_image" class="form-control" accept="image/png, image/jpeg, image/jpg">
+                  <input type="file" name="culture_image" id="cultureImageInput" class="form-control" accept="image/png, image/jpeg, image/jpg">
                 </div>
               </div>
             </div>
 
+            <!-- Optional Channel 4: Harvest & Notes -->
             <div class="optional-panel" id="harvestChannel">
               <div class="section-tag"><span>Optional Channel · Harvest Biomass & Notes</span></div>
               <div class="field-grid">
                 <div>
-                  <label class="field-label">Dry Biomass Harvested (g) <span class="hint">Calibrates DCW g/L curve</span></label>
+                  <label class="field-label">Dry Biomass Harvested (g) <span class="hint">Calibrates strain DCW g/L</span></label>
                   <input type="number" step="0.0001" name="biomass_g" class="form-control" placeholder="Only when harvested">
                 </div>
                 <div>
@@ -558,11 +642,11 @@
             </div>
 
             <div class="input-box-footer">
-              <button type="button" class="icon-btn" id="resetBtn" aria-label="Reset form" title="Clear readings">
+              <button type="button" class="icon-btn" id="resetBtn" aria-label="Clear readings" title="Clear measurement fields">
                 <svg width="15" height="15" viewBox="0 0 15 15" fill="none"><path d="M13 7.5A5.5 5.5 0 112.6 4.8M2.5 2v3h3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
               <button type="submit" class="submit-pill" id="submitBtn">
-                <span>Run Prescriptive AI & Save</span>
+                <span>Run Smart Culture AI & Save</span>
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 12.5V3.5M8 3.5L3.5 8M8 3.5L12.5 8" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
             </div>
@@ -572,11 +656,7 @@
         <div class="suggest-row">
           <button type="button" class="suggest-btn" id="fillLastBtn">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M7 1v6l4 2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-            Fill in my last submitted readings for quick editing
-          </button>
-          <button type="button" class="suggest-btn" id="scrollTrendBtn">
-            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M1 11l3.5-4L7 9.5 13 2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Jump to 14-day growth trajectory & model diagnostics
+            Refill last submitted readings for quick editing
           </button>
         </div>
       </div>
@@ -625,9 +705,9 @@
     </div>
 
     <div class="strip-grid">
-      <div class="strip-card pineapple">
-        <div class="strip-tag">Prescriptive Pineapple Carbon</div>
-        <div class="strip-val" id="resPine">—</div>
+      <div class="strip-card supplement">
+        <div class="strip-tag" id="suppCardTitle">Carbon / Fruit Supplement</div>
+        <div class="strip-val" id="resSupp">—</div>
       </div>
       <div class="strip-card kno3">
         <div class="strip-tag">Prescriptive KNO3 Nitrogen</div>
@@ -644,7 +724,7 @@
     </div>
 
     <div class="drivers-panel" id="driversPanel">
-      <div class="trend-title">Why the AI Decided This · Key Growth Drivers & Stress Attribution</div>
+      <div class="trend-title">Why the AI Decided This · Strain Guardrails & Permutation Feature Importance</div>
       <div class="drivers-list" id="driversList"></div>
     </div>
 
@@ -654,14 +734,14 @@
         <div class="chart-tabs">
           <button type="button" class="chart-tab active" data-chart="od">OD680 + 14d Forecast</button>
           <button type="button" class="chart-tab" data-chart="ph_nitrate">pH & Nitrate</button>
-          <button type="button" class="chart-tab" data-chart="dosing">Pineapple & KNO3</button>
+          <button type="button" class="chart-tab" data-chart="dosing">Supplement & KNO3</button>
           <button type="button" class="chart-tab" data-chart="image">Image Green Index</button>
         </div>
       </div>
       <canvas id="growthChart" height="120"></canvas>
     </div>
 
-    <div class="trend-panel">
+    <div class="trend-panel" id="recordsPanel">
       <div class="trend-header">
         <div class="trend-title">Recent Saved Records (Algae_Data_Master)</div>
       </div>
@@ -671,12 +751,12 @@
             <tr>
               <th>Date</th>
               <th>Day</th>
+              <th>Strain</th>
               <th>Avg OD680</th>
               <th>Pred OD680</th>
               <th>Avg pH</th>
-              <th>Nitrate</th>
+              <th>Supplement</th>
               <th>Harvest Status</th>
-              <th>Readiness</th>
             </tr>
           </thead>
           <tbody>
@@ -688,21 +768,42 @@
 
   </div>
 
+  <!-- Floating Quick-Navigation Dock -->
+  <nav class="floating-dock" aria-label="Quick navigation">
+    <button type="button" class="dock-btn accent" data-scroll="logSection">+ Log Sample</button>
+    <button type="button" class="dock-btn" data-scroll="resultsStrip">AI Forecast</button>
+    <button type="button" class="dock-btn" data-scroll="trendPanel">14d Chart</button>
+    <button type="button" class="dock-btn" data-scroll="recordsPanel">Records</button>
+    <button type="button" class="dock-btn" id="dockHelpBtn">Guide</button>
+  </nav>
+
+  <!-- Quick Guide Modal -->
   <div class="guide-overlay" id="guideOverlay">
     <div class="guide-dialog">
-      <h2>How the Prescriptive Algae AI Works</h2>
-      <p>This system pools cultivation data across all your <b>Desmodesmus maximus</b> reactors and runs a 4-model AI tournament (Random Forest, Gradient Boosting, SVR, and ANN) to optimize biomass yield.</p>
+      <h2>How Smart Culture AI Works</h2>
+      <p>Smart Culture AI adapts to <b>any microalgae species</b> worldwide while pooling bioreactor physics across all your Google Sheet tabs.</p>
       <ul>
-        <li><b>1. Cross-Container Learning:</b> New reactors immediately use historical patterns from all <code>*_AI</code> tabs starting on Day 1.</li>
-        <li><b>2. Prescriptive Dose Search:</b> After training, the AI simulates candidate Pineapple + KNO3 doses in silico and recommends the safest, highest-growth combination.</li>
-        <li><b>3. Dry Cell Weight (g/L) & Growth Rate μ:</b> Logs of harvested <code>Biomass_g</code> automatically calibrate the OD680 → g/L conversion curve.</li>
-        <li><b>4. pH Safety Guardrails:</b> Whenever mean pH is below <b>8.2</b>, pineapple and CO₂ additions are halted automatically to prevent acid crashes.</li>
+        <li><b>1. Universal Strain Presets:</b> Select a species (or <i>Custom Strain</i>) to automatically set its optimal pH window and DCW g/L calibration curve.</li>
+        <li><b>2. Autotrophic by Default + Optional Fruit/Carbon:</b> Leave <b>+ Fruit / Organic Carbon</b> closed for standard phototrophic growth, or toggle it open to optimize Pineapple Waste, Molasses, Glucose, or custom extracts.</li>
+        <li><b>3. Auto-Reset Workflow:</b> After every submission, OD680, pH, nitrate, doses, and photo fields automatically clear so you can immediately log the next sample.</li>
+        <li><b>4. Floating Quick-Nav Dock:</b> Use the bottom floating bar to jump between logging, AI forecasts, 14-day charts, and saved records with one click.</li>
       </ul>
-      <button type="button" class="submit-pill" style="width:100%; justify-content:center;" id="closeHelpBtn">Got it, back to console</button>
+      <button type="button" class="submit-pill" style="width:100%; justify-content:center;" id="closeHelpBtn">Back to Smart Culture AI</button>
     </div>
   </div>
 
 <script>
+  const STRAIN_PRESETS = {
+    "Desmodesmus maximus": { ph_min: 8.2, ph_max: 9.8 },
+    "Chlorella vulgaris": { ph_min: 6.5, ph_max: 7.8 },
+    "Spirulina platensis": { ph_min: 9.2, ph_max: 10.8 },
+    "Nannochloropsis oculata": { ph_min: 7.5, ph_max: 8.5 },
+    "Haematococcus pluvialis": { ph_min: 7.0, ph_max: 8.0 },
+    "Dunaliella salina": { ph_min: 7.5, ph_max: 8.8 },
+    "Scenedesmus obliquus": { ph_min: 7.0, ph_max: 8.5 },
+    "Custom Strain": { ph_min: 7.0, ph_max: 8.5 }
+  };
+
   let chart = null;
   let currentChartMode = 'od';
   let currentRecords = [];
@@ -745,9 +846,22 @@
     return isNaN(n) ? null : n;
   }
 
+  // ---------- Floating Dock Navigation ----------
+  document.querySelectorAll('.dock-btn[data-scroll]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.scroll;
+      if (targetId !== 'logSection') {
+        document.getElementById('resultsStrip').hidden = false;
+      }
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+
+  // ---------- Help Modal & Zoom ----------
   const guideOverlay = document.getElementById('guideOverlay');
-  document.getElementById('openHelpBtn').addEventListener('click', () => guideOverlay.classList.add('open'));
-  document.getElementById('modalHelpBtn').addEventListener('click', () => guideOverlay.classList.add('open'));
+  ['openHelpBtn', 'modalHelpBtn', 'dockHelpBtn'].forEach(id => {
+    document.getElementById(id).addEventListener('click', () => guideOverlay.classList.add('open'));
+  });
   document.getElementById('closeHelpBtn').addEventListener('click', () => guideOverlay.classList.remove('open'));
   guideOverlay.addEventListener('click', (e) => { if (e.target === guideOverlay) guideOverlay.classList.remove('open'); });
 
@@ -759,15 +873,63 @@
   document.getElementById('zoomOutBtn').addEventListener('click', () => { zoomLevel = Math.max(85, zoomLevel - 5); applyZoom(); });
   document.getElementById('zoomResetBtn').addEventListener('click', () => { zoomLevel = 100; applyZoom(); });
 
+  // ---------- Strain Presets & Dynamic pH Labels ----------
+  function syncPhRangeDisplay() {
+    const pMin = document.getElementById('phMinInput').value || '7.0';
+    const pMax = document.getElementById('phMaxInput').value || '8.5';
+    const strainVal = document.getElementById('strainSelect').value;
+    const displayStrain = strainVal === 'Custom Strain'
+      ? (document.getElementById('customStrainInput').value.trim() || 'Custom Strain')
+      : strainVal;
+    document.getElementById('phRangeHint').textContent = `Strain target: ${pMin} – ${pMax}`;
+    document.getElementById('strainBadge').textContent = displayStrain;
+  }
+
+  document.getElementById('strainSelect').addEventListener('change', function () {
+    const val = this.value;
+    const preset = STRAIN_PRESETS[val] || STRAIN_PRESETS["Custom Strain"];
+    document.getElementById('phMinInput').value = preset.ph_min;
+    document.getElementById('phMaxInput').value = preset.ph_max;
+    const customBox = document.getElementById('customStrainBox');
+    customBox.style.display = val === 'Custom Strain' ? 'grid' : 'none';
+    document.getElementById('customStrainInput').required = (val === 'Custom Strain');
+    syncPhRangeDisplay();
+  });
+  document.getElementById('customStrainInput').addEventListener('input', syncPhRangeDisplay);
+  document.getElementById('phMinInput').addEventListener('input', syncPhRangeDisplay);
+  document.getElementById('phMaxInput').addEventListener('input', syncPhRangeDisplay);
+
+  document.getElementById('newContainerStrain').addEventListener('change', function () {
+    const preset = STRAIN_PRESETS[this.value] || STRAIN_PRESETS["Custom Strain"];
+    document.getElementById('newContainerPhMin').value = preset.ph_min;
+    document.getElementById('newContainerPhMax').value = preset.ph_max;
+  });
+
+  // ---------- Optional Channel Chips ----------
   document.querySelectorAll('.chip.toggle').forEach(chip => {
     chip.addEventListener('click', () => {
       const target = document.getElementById(chip.dataset.target);
       if (!target) return;
       const isOpen = target.classList.toggle('open');
       chip.classList.toggle('active', isOpen);
+      if (chip.dataset.target === 'supplementChannel' && !isOpen) {
+        document.getElementById('supplementTypeSelect').value = 'None';
+        document.getElementById('supplementDoseInput').value = '0';
+        document.getElementById('customSupplementBox').style.display = 'none';
+      }
     });
   });
 
+  document.getElementById('supplementTypeSelect').addEventListener('change', function () {
+    const isOther = this.value === 'Other';
+    document.getElementById('customSupplementBox').style.display = isOther ? 'grid' : 'none';
+    document.getElementById('customSupplementInput').required = isOther;
+    if (this.value !== 'None') {
+      document.getElementById('cultureConditionSelect').value = 'Mixotrophic (Fruit/Organic)';
+    }
+  });
+
+  // ---------- Triplicate Live Averages ----------
   let liveOdAvg = '—';
   let livePhAvg = '—';
 
@@ -801,6 +963,7 @@
   setupAvg('.od-in', 'odAvg', 4, true);
   setupAvg('.ph-in', 'phAvg', 2, false);
 
+  // ---------- Nitrate & Custom Container Toggles ----------
   const nitrateStatusSelect = document.getElementById('nitrateStatusSelect');
   const nitrateInput = document.getElementById('nitrateInput');
   nitrateStatusSelect.addEventListener('change', function () {
@@ -844,6 +1007,7 @@
     }
   });
 
+  // ---------- Auto Culture Day Preview ----------
   function calculateAutoCultureDayPreview() {
     const startDate = document.getElementById('cultureStartDateExisting').value;
     const dataDate = document.getElementById('dataCollectionDate').value;
@@ -872,6 +1036,7 @@
   document.getElementById('dataCollectionDate').addEventListener('change', calculateAutoCultureDayPreview);
   document.getElementById('cultureStartDateExisting').addEventListener('change', calculateAutoCultureDayPreview);
 
+  // ---------- Container APIs ----------
   document.getElementById('toggleNewContainerBtn').addEventListener('click', () => {
     document.getElementById('newContainerDrawer').classList.toggle('open');
   });
@@ -881,10 +1046,7 @@
     try {
       const res = await fetch('/containers');
       const data = await res.json();
-      if (data.status !== 'success') {
-        showBanner('error', data.message);
-        return;
-      }
+      if (data.status !== 'success') { showBanner('error', data.message); return; }
       select.innerHTML = '<option value="">Choose container...</option>';
       data.containers.forEach(name => {
         const opt = document.createElement('option');
@@ -900,6 +1062,10 @@
   document.getElementById('createContainerBtn').addEventListener('click', async () => {
     const name = document.getElementById('newContainerName').value.trim();
     const startDate = document.getElementById('newCultureStartDate').value;
+    const strain = document.getElementById('newContainerStrain').value;
+    const phMin = document.getElementById('newContainerPhMin').value;
+    const phMax = document.getElementById('newContainerPhMax').value;
+
     if (!name || !startDate) {
       showBanner('error', 'Enter both a container name and its Day 1 start date.');
       return;
@@ -907,6 +1073,9 @@
     const fd = new FormData();
     fd.append('container_name', name);
     fd.append('culture_start_date', startDate);
+    fd.append('strain', strain);
+    fd.append('optimal_ph_min', phMin);
+    fd.append('optimal_ph_max', phMax);
 
     try {
       const res = await fetch('/create_container', { method: 'POST', body: fd });
@@ -935,14 +1104,30 @@
     try {
       const res = await fetch(`/container_meta/${encodeURIComponent(container)}`);
       const data = await res.json();
-      if (data.status === 'success' && data.has_culture_start_date) {
-        startField.value = data.culture_start_date;
-        startField.readOnly = true;
-        hint.textContent = 'Locked Day 1';
-      } else {
-        startField.value = '';
-        startField.readOnly = false;
-        hint.textContent = 'Enter Day 1 once';
+      if (data.status === 'success') {
+        if (data.has_culture_start_date) {
+          startField.value = data.culture_start_date;
+          startField.readOnly = true;
+          hint.textContent = 'Locked Day 1';
+        } else {
+          startField.value = '';
+          startField.readOnly = false;
+          hint.textContent = 'Enter Day 1 once';
+        }
+        if (data.strain) {
+          const strainSel = document.getElementById('strainSelect');
+          if (STRAIN_PRESETS[data.strain]) {
+            strainSel.value = data.strain;
+            document.getElementById('customStrainBox').style.display = 'none';
+          } else {
+            strainSel.value = 'Custom Strain';
+            document.getElementById('customStrainBox').style.display = 'grid';
+            document.getElementById('customStrainInput').value = data.strain;
+          }
+        }
+        if (data.optimal_ph_min) document.getElementById('phMinInput').value = data.optimal_ph_min;
+        if (data.optimal_ph_max) document.getElementById('phMaxInput').value = data.optimal_ph_max;
+        syncPhRangeDisplay();
       }
       calculateAutoCultureDayPreview();
     } catch (err) {
@@ -978,6 +1163,53 @@
     }
   });
 
+  // ---------- Smart Auto-Reset (Clears Daily Measurements, Keeps Reactor & Strain) ----------
+  function clearMeasurementFields() {
+    const form = document.getElementById('labForm');
+    const fieldsToClear = [
+      'od1', 'od2', 'od3', 'ph1', 'ph2', 'ph3', 'nitrate',
+      'air_flow_rate', 'co2_flow_rate', 'co2_duration_min', 'biomass_g', 'notes'
+    ];
+    fieldsToClear.forEach(name => {
+      const el = form.elements.namedItem(name);
+      if (el) el.value = '';
+    });
+    document.getElementById('kno3DoseInput').value = '0';
+    document.getElementById('supplementDoseInput').value = '0';
+    document.getElementById('nitrateStatusSelect').value = 'Measured';
+    document.getElementById('nitrateInput').disabled = false;
+    const harvestedEl = form.elements.namedItem('harvested');
+    if (harvestedEl) harvestedEl.value = 'No';
+    const imgEl = document.getElementById('cultureImageInput');
+    if (imgEl) imgEl.value = '';
+
+    liveOdAvg = '—';
+    livePhAvg = '—';
+    updateNodeA();
+    document.getElementById('odAvg').querySelector('span').textContent = 'mean OD680: —';
+    document.getElementById('phAvg').querySelector('span').textContent = 'mean pH: —';
+    document.getElementById('odAvg').classList.remove('on');
+    document.getElementById('phAvg').classList.remove('on');
+  }
+
+  document.getElementById('resetBtn').addEventListener('click', clearMeasurementFields);
+
+  document.getElementById('fillLastBtn').addEventListener('click', () => {
+    if (!lastReading) {
+      showBanner('error', 'Submit at least one reading in this session to refill.');
+      return;
+    }
+    const form = document.getElementById('labForm');
+    Object.entries(lastReading).forEach(([k, v]) => {
+      const el = form.elements.namedItem(k);
+      if (el && el.type !== 'file' && !el.disabled) {
+        el.value = v;
+        el.dispatchEvent(new Event('input'));
+      }
+    });
+  });
+
+  // ---------- Charts & Records ----------
   document.querySelectorAll('.chart-tab').forEach(tab => {
     tab.addEventListener('click', () => {
       document.querySelectorAll('.chart-tab').forEach(t => t.classList.remove('active'));
@@ -997,11 +1229,8 @@
       titleEl.textContent = 'Growth trend · Historical OD680 + 14-Day AI Trajectory';
       const actualSeries = valid.map(r => parseNum(r.AvgOD));
       const oneStepSeries = valid.map(r => parseNum(r.NextOD_Predicted));
-
       const rolloutSeries = new Array(Math.max(0, actualSeries.length - 1)).fill(null);
-      if (actualSeries.length > 0) {
-        rolloutSeries.push(actualSeries[actualSeries.length - 1]);
-      }
+      if (actualSeries.length > 0) rolloutSeries.push(actualSeries[actualSeries.length - 1]);
 
       if (latestTrajectory && latestTrajectory.length > 0) {
         latestTrajectory.forEach(pt => {
@@ -1013,35 +1242,11 @@
       }
 
       datasets = [
-        {
-          label: 'Actual Avg OD680',
-          data: actualSeries,
-          borderColor: '#1F9254',
-          backgroundColor: 'rgba(31,146,84,0.09)',
-          pointRadius: 3.5,
-          tension: 0.25,
-          fill: true
-        },
-        {
-          label: '1-Step Predicted OD680',
-          data: oneStepSeries,
-          borderColor: '#2563EB',
-          pointRadius: 2.5,
-          tension: 0.25,
-          fill: false
-        }
+        { label: 'Actual Avg OD680', data: actualSeries, borderColor: '#1F9254', backgroundColor: 'rgba(31,146,84,0.09)', pointRadius: 3.5, tension: 0.25, fill: true },
+        { label: '1-Step Predicted OD680', data: oneStepSeries, borderColor: '#2563EB', pointRadius: 2.5, tension: 0.25, fill: false }
       ];
-
       if (latestTrajectory && latestTrajectory.length > 0) {
-        datasets.push({
-          label: '14-Day AI Trajectory Rollout',
-          data: rolloutSeries,
-          borderColor: '#E63A8C',
-          borderDash: [6, 4],
-          pointRadius: 3,
-          tension: 0.3,
-          fill: false
-        });
+        datasets.push({ label: '14-Day AI Trajectory Rollout', data: rolloutSeries, borderColor: '#E63A8C', borderDash: [6, 4], pointRadius: 3, tension: 0.3, fill: false });
       }
     } else if (currentChartMode === 'ph_nitrate') {
       titleEl.textContent = 'Culture chemistry · Mean pH & Nitrate (ppm)';
@@ -1050,9 +1255,9 @@
         { label: 'Nitrate (ppm)', data: valid.map(r => parseNum(r.Nitrate)), borderColor: '#2563EB', yAxisID: 'y1', tension: 0.25 }
       ];
     } else if (currentChartMode === 'dosing') {
-      titleEl.textContent = 'Nutrient dosing · Pineapple waste & KNO3 (mL)';
+      titleEl.textContent = 'Nutrient dosing · Organic Supplement & KNO3 (mL)';
       datasets = [
-        { label: 'Pineapple Dose (mL)', data: valid.map(r => parseNum(r.PineappleDose) || 0), borderColor: '#D6982E', backgroundColor: 'rgba(214,152,46,0.15)', fill: true, tension: 0.2 },
+        { label: 'Organic / Fruit Dose (mL)', data: valid.map(r => parseNum(r.SupplementDose ?? r.PineappleDose) || 0), borderColor: '#D6982E', backgroundColor: 'rgba(214,152,46,0.15)', fill: true, tension: 0.2 },
         { label: 'KNO3 Dose (mL)', data: valid.map(r => parseNum(r.KNO3Dose) || 0), borderColor: '#1F9254', backgroundColor: 'rgba(31,146,84,0.15)', fill: true, tension: 0.2 }
       ];
     } else if (currentChartMode === 'image') {
@@ -1075,11 +1280,7 @@
     chart = new Chart(document.getElementById('growthChart'), {
       type: 'line',
       data: { labels, datasets },
-      options: {
-        responsive: true,
-        plugins: { legend: { labels: { font: { family: 'IBM Plex Mono', size: 11 } } } },
-        scales
-      }
+      options: { responsive: true, plugins: { legend: { labels: { font: { family: 'IBM Plex Mono', size: 11 } } } }, scales }
     });
   }
 
@@ -1101,15 +1302,17 @@
 
     recent.forEach(r => {
       const tr = document.createElement('tr');
+      const suppType = r.SupplementType || (parseNum(r.SupplementDose ?? r.PineappleDose) > 0 ? 'Pineapple Waste' : 'None');
+      const suppDose = r.SupplementDose ?? r.PineappleDose ?? '0';
       const cols = [
         r.Date || '—',
         r.Day ? `Day ${r.Day}` : '—',
+        r.Strain || 'Desmodesmus maximus',
         r.AvgOD || '—',
         r.NextOD_Predicted || '—',
         r.AvgPH || '—',
-        r.Nitrate !== '' ? `${r.Nitrate} ppm` : 'Not Measured',
-        r.HarvestStatus || '—',
-        r['HarvestReadiness(%)'] ? `${r['HarvestReadiness(%)']}%` : '—'
+        suppType === 'None' ? 'Autotrophic' : `${suppType} (${suppDose} mL)`,
+        r.HarvestStatus || '—'
       ];
       cols.forEach(val => {
         const td = document.createElement('td');
@@ -1131,49 +1334,13 @@
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const containerName = document.getElementById('containerSelect').value || 'algae_data';
     a.href = url;
-    a.download = `${containerName}_OD680_export.csv`;
+    a.download = `${document.getElementById('containerSelect').value || 'smart_culture'}_export.csv`;
     a.click();
     URL.revokeObjectURL(url);
   });
 
-  document.getElementById('resetBtn').addEventListener('click', () => {
-    const selectedContainer = document.getElementById('containerSelect').value;
-    const savedStart = document.getElementById('cultureStartDateExisting').value;
-    document.getElementById('labForm').reset();
-    document.getElementById('containerSelect').value = selectedContainer;
-    document.getElementById('cultureStartDateExisting').value = savedStart;
-    setTodayDate();
-    liveOdAvg = '—';
-    livePhAvg = '—';
-    updateNodeA();
-    document.getElementById('odAvg').querySelector('span').textContent = 'mean OD680: —';
-    document.getElementById('phAvg').querySelector('span').textContent = 'mean pH: —';
-    document.getElementById('odAvg').classList.remove('on');
-    document.getElementById('phAvg').classList.remove('on');
-  });
-
-  document.getElementById('fillLastBtn').addEventListener('click', () => {
-    if (!lastReading) {
-      showBanner('error', 'Submit at least one reading in this session to use quick-fill.');
-      return;
-    }
-    const form = document.getElementById('labForm');
-    Object.entries(lastReading).forEach(([k, v]) => {
-      const el = form.elements.namedItem(k);
-      if (el && el.type !== 'file' && !el.disabled) {
-        el.value = v;
-        el.dispatchEvent(new Event('input'));
-      }
-    });
-  });
-
-  document.getElementById('scrollTrendBtn').addEventListener('click', () => {
-    document.getElementById('resultsStrip').hidden = false;
-    document.getElementById('trendPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-
+  // ---------- Submit Handler with Automatic Post-Save Reset ----------
   document.getElementById('labForm').onsubmit = async (e) => {
     e.preventDefault();
     const submitBtn = document.getElementById('submitBtn');
@@ -1203,9 +1370,10 @@
         sf.readOnly = true;
       }
 
-      showBanner('success', `Saved ${data.container} (Day ${data.auto_day}) · Prev OD680: ${data.previous_od} → Day +1 OD680: ${data.next_od_predicted}`);
+      showBanner('success', `Saved ${data.container} (${data.strain}, Day ${data.auto_day}) · Prev OD680: ${data.previous_od} → Day +1: ${data.next_od_predicted}. Inputs cleared for next sample.`);
 
       document.getElementById('resultsStrip').hidden = false;
+      document.getElementById('strainBadge').textContent = data.strain;
 
       document.getElementById('modelBadge').textContent = `Winner: ${data.winning_model}`;
       if (data.model_rmse !== null && data.model_rmse !== undefined) {
@@ -1225,7 +1393,11 @@
       document.getElementById('kpiReadiness').textContent = `${data.readiness_percent}%`;
       document.getElementById('kpiTotalBiomass').textContent = `Reactor Total: ${data.total_biomass_g} g`;
 
-      document.getElementById('resPine').textContent = data.pineapple_advice;
+      document.getElementById('suppCardTitle').textContent =
+        data.supplement_type && data.supplement_type !== 'None'
+          ? `Prescriptive ${data.supplement_type}`
+          : 'Carbon / Fruit Supplement';
+      document.getElementById('resSupp').textContent = data.supplement_advice;
       document.getElementById('resKno3').textContent = data.kno3_advice;
       document.getElementById('resCo2').textContent = data.co2_advice;
       document.getElementById('resHealth').textContent = `${data.culture_health} (${data.harvest_status})`;
@@ -1242,7 +1414,7 @@
       document.getElementById('nodeBTitle').textContent = `Day +1 OD680: ${data.next_od_predicted}`;
       document.getElementById('nodeBMeta').textContent = `DCW: ${data.next_dcw_g_l} g/L · ETA: ${data.days_to_harvest}d`;
       document.getElementById('nodeDTitle').textContent = data.kno3_advice;
-      document.getElementById('nodeDMeta').textContent = data.pineapple_advice;
+      document.getElementById('nodeDMeta').textContent = data.supplement_advice;
 
       const pillEl = document.getElementById('nodePill');
       pillEl.classList.remove('pending', 'warn');
@@ -1258,6 +1430,10 @@
       latestTrajectory = data.trajectory || [];
       renderChart();
       renderRecentTable();
+
+      // Auto-reset measurement inputs for fast next entry & scroll to results
+      clearMeasurementFields();
+      document.getElementById('resultsStrip').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     } catch (err) {
       showBanner('error', 'Network error — could not reach the server.');
@@ -1276,6 +1452,7 @@
   }
 
   setTodayDate();
+  syncPhRangeDisplay();
   loadContainers();
 </script>
 </body>
