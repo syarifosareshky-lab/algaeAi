@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: algae-ai-dashboard
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 2 --threads 4 --timeout 60
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: GOOGLE_CREDENTIALS
+        sync: false
